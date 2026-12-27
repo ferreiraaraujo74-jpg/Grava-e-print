@@ -17,7 +17,7 @@ import android.os.Looper;
 /** Mantém o reforço ligado enquanto outro app ou jogo está aberto. */
 public class BoostService extends Service {
     static final int OFF = 0, ON = 1, REFUSED = 2;
-    private static final String STOP = "parar", CHANNEL = "som";
+    private static final String STOP = "parar", MORE = "mais", LESS = "menos", CHANNEL = "som";
     static int state = OFF;
     static Runnable listener;
 
@@ -34,7 +34,7 @@ public class BoostService extends Service {
     };
 
     private boolean apply() {
-        return booster.start(prefs(this).getInt("db", 0), prefs(this).getInt("modo", 0));
+        return booster.start(prefs(this).getInt("db", 0), prefs(this).getInt("modo", 0), prefs(this).getInt("tiros", 5));
     }
 
     static SharedPreferences prefs(Context c) {
@@ -55,12 +55,17 @@ public class BoostService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && (MORE.equals(intent.getAction()) || LESS.equals(intent.getAction()))) {
+            int step = MORE.equals(intent.getAction()) ? 2 : -2;
+            int now = Math.max(0, Math.min(MainActivity.MAX, prefs(this).getInt("db", 0) + step));
+            prefs(this).edit().putInt("db", now).apply();
+        }
         int db = prefs(this).getInt("db", 0), mode = prefs(this).getInt("modo", 0);
         startForeground(1, notice(db, mode), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         boolean ok = true;
         if (state == ON && booster.healthy()) {
             try {
-                booster.update(db, mode);
+                booster.update(db, mode, prefs(this).getInt("tiros", 5));
             } catch (RuntimeException e) {
                 ok = apply();
             }
@@ -82,17 +87,22 @@ public class BoostService extends Service {
                 new NotificationChannel(CHANNEL, "Reforço ligado", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent off = PendingIntent.getService(this, 1,
-                new Intent(this, BoostService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_som)
                 .setContentTitle("Som Forte ligado")
                 .setContentText("+" + db + " dB, modo " + Booster.MODES[mode])
                 .setContentIntent(open)
                 .setOngoing(true)
-                .addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_som), "Desligar", off).build())
+                .addAction(action(1, "Menos", LESS))
+                .addAction(action(2, "Mais", MORE))
+                .addAction(action(3, "Desligar", STOP))
                 .build();
+    }
+
+    private Notification.Action action(int code, String label, String what) {
+        PendingIntent p = PendingIntent.getService(this, code,
+                new Intent(this, BoostService.class).setAction(what), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_som), label, p).build();
     }
 
     private static void set(int s) {

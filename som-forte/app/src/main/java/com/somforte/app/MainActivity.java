@@ -17,9 +17,14 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
-    private static final int MAX = 15, LOUD = 8;
+    static final int MAX = 15;
+    private static final int LOUD = 8;
+    /** Ordem dos modos na tela: os de jogo primeiro. */
+    private static final int[] ORDER = {1, 4, 0, 2, 3};
     private SharedPreferences prefs;
-    private TextView status, gain, warn;
+    private TextView status, gain, warn, shotsText;
+    private SeekBar bar;
+    private View shotsBox;
     private Button power;
     private boolean dragging;
 
@@ -47,13 +52,13 @@ public class MainActivity extends Activity {
 
         gain = text("", 18, Color.WHITE);
         box.addView(gain, row(20));
-        SeekBar bar = new SeekBar(this);
+        bar = new SeekBar(this);
         bar.setMax(MAX);
         bar.setProgress(prefs.getInt("db", 0));
         bar.setMinimumHeight(dp(48));
         bar.setContentDescription("Reforço em decibéis");
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { save("db", v); }
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { if (user) save("db", v); }
             @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false; // só aplica ao soltar, para o som não estalar
@@ -66,8 +71,8 @@ public class MainActivity extends Activity {
 
         box.addView(text("Modo", 18, Color.WHITE), row(20));
         RadioGroup modes = new RadioGroup(this);
-        String[] help = {"sem mudar o som", "menos grave, mais nitidez para jogos", "fala mais clara", "mais grave e brilho"};
-        for (int i = 0; i < Booster.MODES.length; i++) {
+        String[] help = {"sem mudar o som", "destaca os passos, bom para PUBG", "fala mais clara", "mais grave e brilho", "passos, tiros e carros mais parelhos"};
+        for (int i : ORDER) {
             RadioButton r = new RadioButton(this);
             r.setId(100 + i);
             r.setText(Booster.MODES[i] + ": " + help[i]);
@@ -80,8 +85,30 @@ public class MainActivity extends Activity {
         modes.setOnCheckedChangeListener((g, id) -> save("modo", id - 100));
         box.addView(modes);
 
+        LinearLayout sb = new LinearLayout(this);
+        sb.setOrientation(LinearLayout.VERTICAL);
+        shotsText = text("", 18, Color.WHITE);
+        sb.addView(shotsText);
+        SeekBar shots = new SeekBar(this);
+        shots.setMax(10);
+        shots.setProgress(prefs.getInt("tiros", 5));
+        shots.setMinimumHeight(dp(48));
+        shots.setContentDescription("Segurar tiros e explosões");
+        shots.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { if (user) save("tiros", v); }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                dragging = false;
+                save("tiros", s.getProgress());
+            }
+        });
+        sb.addView(shots, row(8));
+        sb.addView(text("Abaixa o tiro e a explosão para o passo não sumir. Se ficar difícil saber de onde vem o tiro, diminua.", 15, 0xFFA9CBCB));
+        shotsBox = sb;
+        box.addView(sb, row(16));
+
         Button test = new Button(this);
-        test.setText("Testar som: passos na esquerda e na direita");
+        test.setText("Testar som: um tiro, depois passos na esquerda e na direita");
         test.setAllCaps(false);
         test.setMinHeight(dp(56));
         test.setOnClickListener(v -> StepSound.play());
@@ -123,10 +150,13 @@ public class MainActivity extends Activity {
     private void show() {
         int db = prefs.getInt("db", 0);
         boolean on = BoostService.state == BoostService.ON;
+        if (!dragging) bar.setProgress(db);
+        shotsBox.setVisibility(Booster.isGame(prefs.getInt("modo", 0)) ? View.VISIBLE : View.GONE);
+        shotsText.setText("Segurar tiros: " + prefs.getInt("tiros", 5) + " de 10");
         gain.setText("Reforço: +" + db + " dB");
         warn.setVisibility(db > LOUD ? View.VISIBLE : View.GONE);
         power.setText(on ? "Desligar" : "Ligar");
-        status.setText(on ? "Ligado. Pode abrir o jogo."
+        status.setText(on ? "Ligado. No jogo, puxe a barra de notificações para mudar o reforço."
                 : BoostService.state == BoostService.REFUSED
                 ? "Este aparelho não aceitou o reforço. Use o equalizador das configurações de som."
                 : "Desligado");
