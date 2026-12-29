@@ -339,7 +339,7 @@ public class MainActivity extends Activity {
         for (Projeto p : l) {
             LinearLayout r = linha(lista);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = texto(r, p.nome + "\n" + Estado.relogio(p.segundos()) + (p == Estado.atual ? " · aberta" : "") + (p.salvo() ? " · salva" : " · falta salvar"), 17, p == Estado.atual ? LARANJA : CLARO, false);
+            TextView t = texto(r, p.nome + "\n" + Estado.relogio(p.segundos()) + (p == Estado.atual ? " · aberta" : "") + (p.bytes() == 0 ? " · vazia" : p.salvo() ? " · salva" : " · falta salvar"), 17, p == Estado.atual ? LARANJA : CLARO, false);
             t.setPadding(0, dp(12), dp(8), dp(12));
             t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             t.setOnClickListener(v -> { if (Estado.ocupado()) { diz("Pause a gravação antes de abrir outra."); return; } Estado.abrir(p); Estado.posicao = p.bytes(); Estado.aviso = "Aberta. Toque em Continuar gravando para emendar."; tela(); });

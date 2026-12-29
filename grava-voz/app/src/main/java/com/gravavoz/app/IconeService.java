@@ -20,6 +20,8 @@ public class IconeService extends Service {
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
     private LinearLayout caixa, painel;
+    private ScrollView rolo;
+    private int xBola;
     private Bola bola;
     private TextView tempo, msg;
     private Button bGrava, bFinal, bRefaz, bVolta, bSalva;
@@ -131,7 +133,9 @@ public class IconeService extends Service {
         Button b = new Button(this);
         b.setText(t);
         b.setAllCaps(false);
-        b.setTextSize(16);
+        b.setTextSize(17);
+        b.setSingleLine(true);
+        b.setPadding(dp(6), 0, dp(6), 0);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(letra);
         GradientDrawable g = new GradientDrawable();
@@ -139,7 +143,7 @@ public class IconeService extends Service {
         g.setColor(cor);
         b.setBackground(g);
         b.setStateListAnimator(null);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(190), dp(48));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(52));
         p.topMargin = dp(8);
         b.setLayoutParams(p);
         b.setOnClickListener(q);
@@ -161,16 +165,16 @@ public class IconeService extends Service {
         f.setCornerRadius(dp(20));
         f.setStroke(dp(2), LARANJA);
         painel.setBackground(f);
-        painel.setVisibility(View.GONE);
         tempo = new TextView(this);
         tempo.setTextColor(Color.WHITE);
-        tempo.setTextSize(28);
+        tempo.setTextSize(32);
+        tempo.setSingleLine(true);
+        tempo.setGravity(Gravity.CENTER_HORIZONTAL);
         tempo.setTypeface(Typeface.DEFAULT_BOLD);
         painel.addView(tempo);
         msg = new TextView(this);
         msg.setTextColor(0xFFFFC9A3);
-        msg.setTextSize(14);
-        msg.setMaxWidth(dp(190));
+        msg.setTextSize(16);
         msg.setVisibility(View.GONE);
         painel.addView(msg);
         int cinza = 0xFF3A2F27;
@@ -195,10 +199,17 @@ public class IconeService extends Service {
             diz("Salvando…");
             Estado.salvar(true, (u, erro) -> diz(erro != null ? erro : "Salvo em Música, na pasta Grava Voz."));
         }));
-        painel.addView(botao("Abrir o app", cinza, Color.WHITE, v -> { painel.setVisibility(View.GONE);
+        painel.addView(botao("Abrir o app", cinza, Color.WHITE, v -> { abre(false);
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }));
         painel.addView(botao("Fechar ícone", cinza, Color.WHITE, v -> sair()));
-        caixa.addView(painel);
+        // largura fixa: sem isso o painel herda a largura do ícone e corta os nomes
+        rolo = new ScrollView(this);
+        rolo.setVerticalScrollBarEnabled(false);
+        rolo.addView(painel, new FrameLayout.LayoutParams(-1, -2));
+        rolo.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(LARGURA), -2);
+        rp.topMargin = dp(6);
+        caixa.addView(rolo, rp);
         lp = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
@@ -206,6 +217,25 @@ public class IconeService extends Service {
         lp.y = Estado.prefs().getInt("y", dp(160));
         arrasta(bola);
         try { wm.addView(caixa, lp); comIcone = true; } catch (RuntimeException e) { caixa = null; Estado.aviso = "O ícone flutuante não abriu. Confira a permissão."; }
+    }
+
+    private static final int LARGURA = 252;
+
+    /** Abre ou fecha os botões. Perto da borda direita, o painel abre para a esquerda e o ícone não sai do lugar. */
+    private void abre(boolean sim) {
+        if (caixa == null || sim == (rolo.getVisibility() == View.VISIBLE)) return;
+        if (sim) {
+            int tela = getResources().getDisplayMetrics().widthPixels, larg = dp(LARGURA), b = dp(64);
+            xBola = Math.max(0, Math.min(lp.x, tela - b));
+            boolean esquerda = xBola + larg > tela;
+            caixa.setGravity(esquerda ? Gravity.END : Gravity.START);
+            lp.x = esquerda ? Math.max(0, xBola + b - larg) : xBola;
+        } else {
+            caixa.setGravity(Gravity.START);
+            lp.x = xBola;
+        }
+        rolo.setVisibility(sim ? View.VISIBLE : View.GONE);
+        wm.updateViewLayout(caixa, lp);
     }
 
     private void diz(String t) { if (msg == null) return; msg.setText(t); msg.setVisibility(View.VISIBLE); msgAte = SystemClock.elapsedRealtime() + 6000; }
@@ -224,7 +254,7 @@ public class IconeService extends Service {
                         h.postDelayed(seg, 550);
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (!mexeu && Math.hypot(e.getRawX() - x0, e.getRawY() - y0) > folga) { mexeu = true; h.removeCallbacks(seg); }
+                        if (!mexeu && Math.hypot(e.getRawX() - x0, e.getRawY() - y0) > folga) { mexeu = true; h.removeCallbacks(seg); abre(false); px = lp.x; }
                         if (mexeu && !longo) {
                             android.util.DisplayMetrics d = getResources().getDisplayMetrics();
                             lp.x = Math.max(0, Math.min(d.widthPixels - dp(64), px + Math.round(e.getRawX() - x0)));
@@ -236,7 +266,7 @@ public class IconeService extends Service {
                     case MotionEvent.ACTION_CANCEL:
                         h.removeCallbacks(seg);
                         if (mexeu) Estado.prefs().edit().putInt("x", lp.x).putInt("y", lp.y).apply();
-                        else if (!longo && e.getActionMasked() == MotionEvent.ACTION_UP) { painel.setVisibility(painel.getVisibility() == View.GONE ? View.VISIBLE : View.GONE); pinta(); }
+                        else if (!longo && e.getActionMasked() == MotionEvent.ACTION_UP) { abre(rolo.getVisibility() == View.GONE); pinta(); }
                         return true;
                 }
                 return false;
@@ -249,9 +279,9 @@ public class IconeService extends Service {
         bola.invalidate();
         if (!Estado.aviso.equals(avisoVisto)) {
             avisoVisto = Estado.aviso;
-            if (!avisoVisto.isEmpty()) { diz(avisoVisto); painel.setVisibility(View.VISIBLE); }
+            if (!avisoVisto.isEmpty()) { diz(avisoVisto); abre(true); }
         }
-        if (painel.getVisibility() != View.VISIBLE) return;
+        if (rolo.getVisibility() != View.VISIBLE) return;
         boolean g = Estado.gravando, tem = Estado.segundos() > 0;
         tempo.setText(Estado.relogio(Estado.segundos()));
         bGrava.setText(Estado.contagem > 0 ? "Cancelar (" + Estado.contagem + ")" : g ? "Pausar" : tem ? "Continuar" : "Gravar");
