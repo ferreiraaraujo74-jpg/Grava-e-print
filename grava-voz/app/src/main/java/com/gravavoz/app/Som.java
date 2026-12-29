@@ -57,6 +57,53 @@ final class Som {
         return t;
     }
 
+    /** Encurta para meio segundo os silêncios com mais de 0,9 s. Devolve quantos segundos saíram. */
+    static double encurta(File de, File para) throws IOException {
+        final int q = Projeto.TAXA / 50 * 2; // quadro de 20 ms
+        int total = (int) (de.length() / q);
+        float[] db = new float[total];
+        byte[] b = new byte[q];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(de), 65536)) {
+            for (int k = 0; k < total && cheio(in, b) == q; k++) {
+                double e = 0;
+                for (int i = 0; i < q; i += 2) { double s = le(b, i) / 32768.0; e += s * s; }
+                db[k] = (float) (10 * Math.log10(e / (q / 2) + 1e-10));
+            }
+        }
+        float[] o = db.clone();
+        java.util.Arrays.sort(o);
+        float fundo = total == 0 ? 0 : o[total / 20], voz = total == 0 ? 0 : o[(int) ((total - 1) * .9)];
+        boolean da = voz - fundo > 14;
+        float limite = Math.min(fundo + 10, voz - 22);
+        if (limite < fundo + 3) limite = fundo + 3;
+        boolean[] fora = new boolean[total];
+        int saiu = 0;
+        if (da) for (int i = 0; i < total; ) {
+            if (db[i] > limite) { i++; continue; }
+            int f = i;
+            // um estalo curto, de até 40 ms, não conta como fala
+            while (f < total && (db[f] <= limite || (f + 2 < total && (db[f + 1] <= limite || db[f + 2] <= limite) && db[f] < voz - 12))) f++;
+            if (f - i > 45) for (int k = i + 13; k < f - 12; k++) { fora[k] = true; saiu++; }
+            i = Math.max(f, i + 1);
+        }
+        byte[] ant = new byte[q]; // o primeiro quadro que saiu, para cruzar com o que volta
+        try (InputStream in = new BufferedInputStream(new FileInputStream(de), 65536); OutputStream out = new BufferedOutputStream(new FileOutputStream(para), 65536)) {
+            for (int k = 0, n; (n = cheio(in, b)) > 0; k++) {
+                boolean f = k < total && fora[k];
+                if (f && !fora[k - 1]) System.arraycopy(b, 0, ant, 0, q);
+                if (f) continue;
+                if (k > 0 && k <= total && fora[k - 1]) for (int i = 0; i + 1 < n; i += 2) {
+                    float t = i / (float) n;
+                    int s = Math.round(le(b, i) * t + le(ant, i) * (1 - t));
+                    b[i] = (byte) s;
+                    b[i + 1] = (byte) (s >> 8);
+                }
+                out.write(b, 0, n);
+            }
+        }
+        return saiu / 50.0;
+    }
+
     static byte[] cabecalhoWav(long dados) {
         java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         h.put("RIFF".getBytes()).putInt((int) (36 + dados)).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)

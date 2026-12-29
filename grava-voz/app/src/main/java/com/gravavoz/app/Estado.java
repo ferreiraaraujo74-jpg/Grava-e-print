@@ -18,6 +18,7 @@ final class Estado {
     private static final Handler UI = new Handler(Looper.getMainLooper());
     static Context app;
     static Projeto atual;
+    private static boolean iniciado;
     static volatile boolean gravando;
     static volatile float nivel;
     static volatile long gravados;
@@ -25,15 +26,55 @@ final class Estado {
     /** Aviso para mostrar na tela ou no ícone. */
     static volatile String aviso = "";
     static volatile boolean salvando;
+    /** 3, 2, 1 antes de gravar; 0 quando não está contando. */
+    static volatile int contagem;
+    static boolean ocupado() { return gravando || salvando || contagem > 0; }
     private static Thread fio;
     private static volatile boolean querParar;
 
     static SharedPreferences prefs() { return app.getSharedPreferences("gv", Context.MODE_PRIVATE); }
     private static File raiz() { return new File(app.getFilesDir(), "gravacoes"); }
+    private static File lixeira() { return new File(app.getFilesDir(), "lixeira"); }
+
+    /** Apagar uma gravação só tira ela da lista: fica 7 dias na lixeira. */
+    static boolean paraLixeira(Projeto p) {
+        File l = lixeira();
+        l.mkdirs();
+        if (!p.dir.renameTo(new File(l, System.currentTimeMillis() + "_" + p.dir.getName()))) return false;
+        if (p == atual) abrir(null);
+        return true;
+    }
+
+    private static File ultimaDaLixeira() {
+        File[] f = lixeira().listFiles();
+        if (f == null || f.length == 0) return null;
+        Arrays.sort(f);
+        return f[f.length - 1];
+    }
+
+    static boolean temLixeira() { return ultimaDaLixeira() != null; }
+
+    static boolean trazerDeVolta() {
+        File f = ultimaDaLixeira();
+        return f != null && f.renameTo(new File(raiz(), f.getName().substring(f.getName().indexOf('_') + 1)));
+    }
+
+    private static void limparLixeira() {
+        File[] l = lixeira().listFiles();
+        if (l != null) for (File f : l) try {
+            if (System.currentTimeMillis() - Long.parseLong(f.getName().split("_")[0]) > 7 * 86400000L) {
+                File[] d = f.listFiles();
+                if (d != null) for (File x : d) x.delete();
+                f.delete();
+            }
+        } catch (NumberFormatException ignored) { }
+    }
 
     static void iniciar(Context c) {
         app = c.getApplicationContext();
-        if (atual != null) return;
+        if (iniciado) return;
+        iniciado = true;
+        limparLixeira();
         String id = prefs().getString("atual", null);
         try {
             if (id != null && new File(raiz(), id).isDirectory()) atual = new Projeto(new File(raiz(), id));
@@ -53,7 +94,7 @@ final class Estado {
     }
 
     static void abrir(Projeto p) {
-        if (gravando) return;
+        if (gravando || contagem > 0) return;
         parar();
         atual = p;
         prefs().edit().putString("atual", p == null ? null : p.dir.getName()).apply();
@@ -80,9 +121,13 @@ final class Estado {
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(Projeto.TAXA).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setBufferSizeInBytes(Math.max(min * 4, Projeto.TAXA)).build();
+            AudioDeviceInfo mic = microfone();
+            boolean falta = mic == null && prefs().getInt("mic", 0) != 0;
+            if (mic != null) r.setPreferredDevice(mic);
             r.startRecording();
             if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IOException();
             atual.abrirTrecho();
+            aviso = falta ? "O microfone que você escolheu não está ligado. Gravando com o automático." : "";
         } catch (Exception e) {
             if (r != null) r.release();
             aviso = "O microfone não abriu. Feche outro app que esteja gravando e veja a permissão.";
@@ -90,7 +135,6 @@ final class Estado {
         }
         final AudioRecord rec = r;
         final Projeto p = atual;
-        aviso = "";
         estourou = false;
         querParar = false;
         gravados = p.bytes();
@@ -98,6 +142,31 @@ final class Estado {
         fio = new Thread(() -> laco(rec, p), "gravador");
         fio.setPriority(Thread.MAX_PRIORITY);
         fio.start();
+    }
+
+    static List<AudioDeviceInfo> microfones() {
+        List<AudioDeviceInfo> l = new ArrayList<>();
+        Set<Integer> vi = new HashSet<>();
+        for (AudioDeviceInfo d : app.getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_INPUTS))
+            if (nomeMic(d.getType()) != null && vi.add(d.getType())) l.add(d);
+        return l;
+    }
+
+    static String nomeMic(int tipo) {
+        switch (tipo) {
+            case 0: return "Automático";
+            case AudioDeviceInfo.TYPE_BUILTIN_MIC: return "Do aparelho";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET: return "Fone com fio";
+            case AudioDeviceInfo.TYPE_USB_HEADSET: return "Fone USB";
+            case AudioDeviceInfo.TYPE_USB_DEVICE: return "Microfone USB";
+            default: return null;
+        }
+    }
+
+    private static AudioDeviceInfo microfone() {
+        int t = prefs().getInt("mic", 0);
+        if (t != 0) for (AudioDeviceInfo d : microfones()) if (d.getType() == t) return d;
+        return null;
     }
 
     private static void laco(AudioRecord rec, Projeto p) {
@@ -220,19 +289,25 @@ final class Estado {
     // ---------- salvar ----------
     interface Pronto { void ok(android.net.Uri u, String erro); }
 
-    static void salvar(boolean m4a, Pronto pr) {
-        if (salvando || gravando || atual == null) return;
+    static void salvar(boolean m4a, Pronto pr) { salvar(atual, m4a, pr); }
+
+    static void salvar(final Projeto p, boolean m4a, Pronto pr) {
+        if (ocupado() || p == null) return;
         parar();
-        if (atual.bytes() == 0) { pr.ok(null, "Ainda não tem nada gravado."); return; }
+        if (p.bytes() == 0) { pr.ok(null, "Ainda não tem nada gravado."); return; }
         salvando = true;
-        final Projeto p = atual;
+        final boolean curto = prefs().getBoolean("silencio", false);
         final boolean nivelar = prefs().getBoolean("nivelar", true);
         new Thread(() -> {
             android.net.Uri u = null;
+            File tmp = new File(app.getCacheDir(), "curto.pcm");
             String erro = null;
             try {
-                u = Exportar.salvar(app, p, m4a, nivelar ? Som.ganho(p.pcm) : 1f);
-            } catch (Exception e) { erro = "Não consegui salvar. A gravação continua guardada aqui no app."; }
+                File f = p.pcm;
+                if (curto) Som.encurta(p.pcm, f = tmp);
+                u = Exportar.salvar(app, p, f, m4a, nivelar ? Som.ganho(f) : 1f);
+                p.marcarSalvo();
+            } catch (Exception e) { erro = "Não consegui salvar. A gravação continua guardada aqui no app."; } finally { tmp.delete(); }
             final android.net.Uri fu = u;
             final String fe = erro;
             UI.post(() -> { salvando = false; pr.ok(fu, fe); });

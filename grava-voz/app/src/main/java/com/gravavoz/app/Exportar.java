@@ -11,7 +11,7 @@ import java.nio.ByteBuffer;
 
 /** Salva na pasta Música/Grava Voz, em WAV (sem perda) ou M4A (leve, bom para WhatsApp e CapCut). */
 final class Exportar {
-    static Uri salvar(Context c, Projeto p, boolean m4a, float ganho) throws IOException {
+    static Uri salvar(Context c, Projeto p, File pcm, boolean m4a, float ganho) throws IOException {
         ContentResolver r = c.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.Audio.Media.DISPLAY_NAME, p.nome.replaceAll("[\\\\/:*?\"<>|\\n]", "-") + (m4a ? ".m4a" : ".wav"));
@@ -22,9 +22,9 @@ final class Exportar {
         if (u == null) throw new IOException("sem destino");
         try {
             if (m4a) {
-                try (ParcelFileDescriptor d = r.openFileDescriptor(u, "rw")) { m4a(p.pcm, d.getFileDescriptor(), ganho); }
+                try (ParcelFileDescriptor d = r.openFileDescriptor(u, "rw")) { m4a(pcm, d.getFileDescriptor(), ganho); }
             } else {
-                try (OutputStream o = new BufferedOutputStream(r.openOutputStream(u))) { Som.wav(p.pcm, o, ganho); }
+                try (OutputStream o = new BufferedOutputStream(r.openOutputStream(u))) { Som.wav(pcm, o, ganho); }
             }
             v.clear();
             v.put(MediaStore.Audio.Media.IS_PENDING, 0);

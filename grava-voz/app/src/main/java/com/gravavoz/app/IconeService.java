@@ -22,10 +22,10 @@ public class IconeService extends Service {
     private LinearLayout caixa, painel;
     private Bola bola;
     private TextView tempo, msg;
-    private Button bGrava, bFinal, bRefaz, bSalva;
+    private Button bGrava, bFinal, bRefaz, bVolta, bSalva;
     private PowerManager.WakeLock trava;
     private boolean ultimo;
-    private long confirma, msgAte;
+    private long msgAte;
     private String avisoVisto = "";
 
     static void mandar(Context c, String acao) { c.startForegroundService(new Intent(c, IconeService.class).setAction(acao)); }
@@ -56,18 +56,40 @@ public class IconeService extends Service {
         }
         if (SAIR.equals(a)) { sair(); return START_NOT_STICKY; }
         if (MOSTRAR.equals(a)) mostrar();
-        if (GRAVAR.equals(a) && !Estado.gravando) Estado.gravar();
+        if (GRAVAR.equals(a) && !Estado.gravando && Estado.contagem == 0) comecar();
         if (ALTERNAR.equals(a)) alternar();
         atualiza();
         return START_NOT_STICKY;
     }
 
     private void alternar() {
-        if (Estado.gravando) Estado.pausar(); else Estado.gravar();
+        if (Estado.gravando) Estado.pausar();
+        else if (Estado.contagem > 0) pararContagem();
+        else comecar();
         atualiza();
     }
 
+    private void comecar() {
+        if (Estado.salvando) return;
+        Estado.parar();
+        if (!Estado.prefs().getBoolean("contagem", true)) { Estado.gravar(); return; }
+        Estado.contagem = 3;
+        h.postDelayed(conta, 800);
+    }
+
+    private final Runnable conta = new Runnable() {
+        @Override public void run() {
+            if (Estado.contagem > 1) { Estado.contagem--; h.postDelayed(this, 800); pinta(); return; }
+            Estado.contagem = 0;
+            Estado.gravar();
+            atualiza();
+        }
+    };
+
+    private void pararContagem() { h.removeCallbacks(conta); Estado.contagem = 0; }
+
     private void sair() {
+        pararContagem();
         if (Estado.gravando) Estado.pausar();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -155,15 +177,21 @@ public class IconeService extends Service {
         painel.addView(bGrava = botao("Gravar", LARANJA, PRETO, v -> alternar()));
         painel.addView(bFinal = botao("Ouvir o final", cinza, Color.WHITE, v -> { if (Estado.tocando) Estado.parar(); else Estado.ouvirFinal(); pinta(); }));
         painel.addView(bRefaz = botao("Apagar último trecho", cinza, Color.WHITE, v -> {
-            long n = SystemClock.elapsedRealtime();
-            if (n > confirma) { confirma = n + 4000; pinta(); return; }
-            confirma = 0;
+            if (Estado.ocupado()) return;
             Estado.parar();
-            try { if (Estado.atual != null && Estado.atual.apagarUltimo()) diz("Trecho apagado. Toque em Continuar para gravar de novo."); }
+            try { if (Estado.atual != null && Estado.atual.apagarUltimo()) diz("Trecho apagado. Se foi sem querer, toque em Desfazer."); }
             catch (java.io.IOException e) { diz("Não consegui apagar."); }
             atualiza();
         }));
+        painel.addView(bVolta = botao("Desfazer", 0xFFF7EFE8, PRETO, v -> {
+            if (Estado.ocupado()) return;
+            Estado.parar();
+            try { if (Estado.atual != null && Estado.atual.desfazer()) diz("O trecho voltou."); }
+            catch (java.io.IOException e) { diz("Não consegui desfazer."); }
+            atualiza();
+        }));
         painel.addView(bSalva = botao("Salvar áudio", cinza, Color.WHITE, v -> {
+            if (Estado.ocupado()) return;
             diz("Salvando…");
             Estado.salvar(true, (u, erro) -> diz(erro != null ? erro : "Salvo em Música, na pasta Grava Voz."));
         }));
@@ -226,19 +254,21 @@ public class IconeService extends Service {
         if (painel.getVisibility() != View.VISIBLE) return;
         boolean g = Estado.gravando, tem = Estado.segundos() > 0;
         tempo.setText(Estado.relogio(Estado.segundos()));
-        bGrava.setText(g ? "Pausar" : tem ? "Continuar" : "Gravar");
+        bGrava.setText(Estado.contagem > 0 ? "Cancelar (" + Estado.contagem + ")" : g ? "Pausar" : tem ? "Continuar" : "Gravar");
         bFinal.setText(Estado.tocando ? "Parar de ouvir" : "Ouvir o final");
-        bRefaz.setText(SystemClock.elapsedRealtime() < confirma ? "Toque de novo para apagar" : "Apagar último trecho");
-        int v = !g && tem ? View.VISIBLE : View.GONE;
+        boolean livre = !g && Estado.contagem == 0;
+        bVolta.setVisibility(livre && Estado.atual != null && Estado.atual.temVolta() ? View.VISIBLE : View.GONE);
+        int v = livre && tem ? View.VISIBLE : View.GONE;
         bFinal.setVisibility(v); bRefaz.setVisibility(v); bSalva.setVisibility(v);
         bSalva.setEnabled(!Estado.salvando);
         if (msgAte > 0 && SystemClock.elapsedRealtime() > msgAte) { msg.setVisibility(View.GONE); msgAte = 0; }
     }
 
-    @Override public void onTaskRemoved(Intent i) { if (!comIcone && !Estado.gravando) sair(); }
+    @Override public void onTaskRemoved(Intent i) { if (!comIcone && !Estado.gravando && Estado.contagem == 0) sair(); }
 
     @Override public void onDestroy() {
         vivo = comIcone = false;
+        Estado.contagem = 0;
         h.removeCallbacksAndMessages(null);
         if (Estado.gravando) Estado.pausar();
         if (trava.isHeld()) trava.release();
@@ -261,7 +291,11 @@ public class IconeService extends Service {
             c.drawCircle(m, m, r, p);
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(w * .035f); p.setColor(PRETO);
             c.drawCircle(m, m, r, p);
-            if (g) {
+            if (Estado.contagem > 0) {
+                p.setStyle(Paint.Style.FILL); p.setColor(PRETO); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextAlign(Paint.Align.CENTER);
+                p.setTextSize(w * .5f);
+                c.drawText("" + Estado.contagem, m, m + w * .18f, p);
+            } else if (g) {
                 p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextAlign(Paint.Align.CENTER);
                 String t = Estado.relogio(Estado.segundos());
                 p.setTextSize(w * (t.length() > 5 ? .17f : .23f));

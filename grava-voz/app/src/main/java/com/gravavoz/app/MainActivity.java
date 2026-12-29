@@ -19,7 +19,7 @@ public class MainActivity extends Activity {
     private static final int LARANJA = 0xFFFF7A1A, PRETO = 0xFF17110D, CINZA = 0xFF3A2F27, CLARO = 0xFFF7EFE8, APAGADO = 0xFFB8ABA0;
     private final Handler h = new Handler(Looper.getMainLooper());
     private TextView nome, tempo, estado, aviso, pos;
-    private Button grava, ouve, final5, refaz, corta, icone, salvaM, salvaW, manda;
+    private Button grava, ouve, final5, refaz, corta, icone, salvaM, salvaW, manda, desfaz, mic, todas, traz;
     private View nivel;
     private LinearLayout nivelCx, depois, lista;
     private SeekBar barra;
@@ -60,11 +60,18 @@ public class MainActivity extends Activity {
         aviso = texto(c, "", 16, 0xFFFFC9A3, true);
 
         grava = botao(c, "Gravar", LARANJA, PRETO, v -> {
-            if (Estado.gravando) { Estado.pausar(); tela(); } else comMic(() -> IconeService.mandar(this, IconeService.GRAVAR));
+            if (Estado.gravando) { Estado.pausar(); tela(); } else if (Estado.contagem > 0) IconeService.mandar(this, IconeService.ALTERNAR); else comMic(() -> IconeService.mandar(this, IconeService.GRAVAR));
         });
         grava.setTextSize(24);
         grava.getLayoutParams().height = dp(78);
         icone = botao(c, "Ligar ícone flutuante", CLARO, PRETO, v -> { if (IconeService.comIcone) stopService(new Intent(this, IconeService.class)); else ligarIcone(); });
+
+        desfaz = botao(c, "Desfazer o que apaguei", CLARO, PRETO, v -> {
+            if (Estado.ocupado() || Estado.atual == null) return;
+            Estado.parar();
+            try { if (Estado.atual.desfazer()) { Estado.posicao = Estado.atual.bytes(); Estado.aviso = "Voltou como estava."; } } catch (IOException e) { Estado.aviso = "Não consegui desfazer."; }
+            tela();
+        });
 
         depois = new LinearLayout(this);
         depois.setOrientation(LinearLayout.VERTICAL);
@@ -89,7 +96,7 @@ public class MainActivity extends Activity {
         ouve = botao(l1, "Ouvir", CINZA, CLARO, v -> { if (Estado.tocando) Estado.parar(); else Estado.ouvir(Estado.posicao); tela(); });
         final5 = botao(l1, "Ouvir o final", CINZA, CLARO, v -> { Estado.ouvirFinal(); tela(); });
         LinearLayout l2 = linha(depois);
-        refaz = botao(l2, "Apagar último trecho", CINZA, CLARO, v -> pergunta("Apagar o último trecho?", "Apaga o que você gravou depois da última pausa. Não dá para desfazer.", "Apagar", () -> {
+        refaz = botao(l2, "Apagar último trecho", CINZA, CLARO, v -> pergunta("Apagar o último trecho?", "Apaga o que você gravou depois da última pausa. Dá para desfazer até você gravar de novo.", "Apagar", () -> {
             Estado.parar();
             Estado.atual.apagarUltimo();
             Estado.posicao = Estado.atual.bytes();
@@ -98,7 +105,7 @@ public class MainActivity extends Activity {
             Estado.parar();
             final long p = Estado.posicao;
             if (p <= 0 || p >= Estado.atual.bytes()) { diz("Arraste a barra até o ponto do corte primeiro."); return; }
-            pergunta("Cortar a partir de " + Estado.relogio(p / (double) Projeto.BYTES_SEG) + "?", "Apaga tudo depois desse ponto. A gravação continua dali. Não dá para desfazer.", "Cortar", () -> { Estado.atual.cortar(p); Estado.posicao = Estado.atual.bytes(); });
+            pergunta("Cortar a partir de " + Estado.relogio(p / (double) Projeto.BYTES_SEG) + "?", "Apaga tudo depois desse ponto. A gravação continua dali. Dá para desfazer até você gravar de novo.", "Cortar", () -> { Estado.atual.cortar(p); Estado.posicao = Estado.atual.bytes(); });
         });
 
         titulo(depois, "Salvar no aparelho");
@@ -107,19 +114,28 @@ public class MainActivity extends Activity {
         salvaW = botao(l3, "Salvar WAV (máxima)", CINZA, CLARO, v -> salvar(false, false));
         manda = botao(depois, "Compartilhar", CINZA, CLARO, v -> salvar(true, true));
         botao(depois, "Começar outra gravação", CINZA, CLARO, v -> {
-            if (Estado.gravando || Estado.salvando) return;
+            if (Estado.ocupado()) return;
             Estado.abrir(null);
             Estado.aviso = "";
             tela();
         });
 
-        titulo(c, "Qualidade");
-        opcao(c, "Reduzir barulho de fundo", "ruido");
-        opcao(c, "Acertar o volume ao salvar", "nivelar");
+        titulo(c, "Ajustes");
+        mic = botao(c, "", CINZA, CLARO, v -> escolherMic());
+        opcao(c, "Contagem 3, 2, 1 antes de gravar", "contagem", true);
+        opcao(c, "Reduzir barulho de fundo", "ruido", true);
+        opcao(c, "Acertar o volume ao salvar", "nivelar", true);
+        opcao(c, "Encurtar silêncios longos ao salvar", "silencio", false);
         titulo(c, "Suas gravações");
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
         c.addView(lista);
+        todas = botao(c, "Salvar todas as que faltam", CINZA, CLARO, v -> salvarTodas(0));
+        traz = botao(c, "Trazer de volta a última apagada", CINZA, CLARO, v -> {
+            Estado.aviso = Estado.trazerDeVolta() ? "A gravação voltou para a lista." : "Não consegui trazer de volta.";
+            listaDe = "?";
+            tela();
+        });
         setContentView(sc);
     }
 
@@ -165,13 +181,13 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private void opcao(ViewGroup p, String t, String chave) {
+    private void opcao(ViewGroup p, String t, String chave, boolean padrao) {
         Switch s = new Switch(this);
         s.setText(t);
         s.setTextSize(17);
         s.setTextColor(CLARO);
         s.setMinHeight(dp(52));
-        s.setChecked(Estado.prefs().getBoolean(chave, true));
+        s.setChecked(Estado.prefs().getBoolean(chave, padrao));
         s.setOnCheckedChangeListener((v, on) -> Estado.prefs().edit().putBoolean(chave, on).apply());
         p.addView(s);
     }
@@ -181,9 +197,9 @@ public class MainActivity extends Activity {
     private interface Faz { void vai() throws IOException; }
 
     private void pergunta(String t, String m, String sim, Faz f) {
-        if (Estado.gravando || Estado.salvando || Estado.atual == null) return;
+        if (Estado.ocupado() || Estado.atual == null) return;
         new AlertDialog.Builder(this).setTitle(t).setMessage(m).setNegativeButton("Cancelar", null).setPositiveButton(sim, (d, w) -> {
-            if (Estado.gravando) return;
+            if (Estado.ocupado()) return;
             try { f.vai(); Estado.aviso = ""; } catch (IOException e) { Estado.aviso = "Não consegui mudar a gravação."; }
             tela();
         }).show();
@@ -203,9 +219,37 @@ public class MainActivity extends Activity {
         }).show();
     }
 
+    private void escolherMic() {
+        if (Estado.ocupado()) return;
+        final List<Integer> tipos = new java.util.ArrayList<>();
+        tipos.add(0);
+        for (android.media.AudioDeviceInfo d : Estado.microfones()) tipos.add(d.getType());
+        String[] n = new String[tipos.size()];
+        for (int i = 0; i < n.length; i++) n[i] = Estado.nomeMic(tipos.get(i));
+        new AlertDialog.Builder(this).setTitle("Qual microfone usar?").setSingleChoiceItems(n, tipos.indexOf(Estado.prefs().getInt("mic", 0)), (d, i) -> {
+            Estado.prefs().edit().putInt("mic", tipos.get(i)).apply();
+            d.dismiss();
+            tela();
+        }).setNegativeButton("Fechar", null).show();
+    }
+
+    private void salvarTodas(final int feitas) {
+        if (Estado.ocupado()) return;
+        for (Projeto p : Estado.lista()) if (p.bytes() > 0 && !p.salvo()) {
+            Estado.salvar(p, true, (u, erro) -> {
+                listaDe = "?";
+                if (erro != null) diz(erro); else { diz("Salvando todas… " + (feitas + 1)); salvarTodas(feitas + 1); }
+            });
+            tela();
+            return;
+        }
+        diz(feitas == 1 ? "1 gravação salva em Música, na pasta Grava Voz." : feitas + " gravações salvas em Música, na pasta Grava Voz.");
+    }
+
     private void salvar(boolean m4a, boolean mandar) {
-        if (Estado.gravando || Estado.salvando) return;
+        if (Estado.ocupado()) return;
         Estado.salvar(m4a, (u, erro) -> {
+            listaDe = "?";
             Estado.aviso = erro != null ? erro : "Salvo em Música, na pasta Grava Voz.";
             tela();
             if (u != null && mandar && !isFinishing()) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("audio/mp4")
@@ -255,20 +299,22 @@ public class MainActivity extends Activity {
 
     private void tela() {
         Projeto p = Estado.atual;
-        boolean g = Estado.gravando;
+        boolean g = Estado.gravando || Estado.contagem > 0;
         double s = Estado.segundos();
         nome.setText(p == null ? "Nova gravação" : p.nome + "  ✎");
-        tempo.setText(Estado.relogio(s));
+        tempo.setText(Estado.contagem > 0 ? "" + Estado.contagem : Estado.relogio(s));
         int n = p == null ? 0 : p.marcas.size();
-        estado.setText(g ? (Estado.estourou ? "Gravando. Alto demais, afaste um pouco o microfone." : "Gravando") : Estado.salvando ? "Salvando…" :
+        estado.setText(Estado.contagem > 0 ? "Prepare-se" : g ? (Estado.estourou ? "Gravando. Alto demais, afaste um pouco o microfone." : "Gravando") : Estado.salvando ? "Salvando…" :
             s > 0 ? "Pausado · " + n + (n == 1 ? " trecho" : " trechos emendados") : "Pronto para gravar");
-        grava.setText(g ? "Pausar" : s > 0 ? "Continuar gravando" : "Gravar");
+        grava.setText(Estado.contagem > 0 ? "Cancelar" : g ? "Pausar" : s > 0 ? "Continuar gravando" : "Gravar");
         grava.setEnabled(!Estado.salvando);
         icone.setText(IconeService.comIcone ? "Desligar ícone flutuante" : "Ligar ícone flutuante");
         aviso.setText(Estado.aviso);
         aviso.setVisibility(Estado.aviso.isEmpty() ? View.GONE : View.VISIBLE);
         int larg = Math.round(nivelCx.getWidth() * Math.min(1, Estado.nivel * 1.2f));
         if (nivel.getLayoutParams().width != larg) { nivel.getLayoutParams().width = larg; nivel.setBackground(fundo(Estado.nivel > .97f ? 0xFFE5322D : LARANJA, 8)); nivel.requestLayout(); }
+        desfaz.setVisibility(!g && p != null && p.temVolta() ? View.VISIBLE : View.GONE);
+        mic.setText("Microfone: " + Estado.nomeMic(Estado.prefs().getInt("mic", 0)));
         depois.setVisibility(!g && s > 0 ? View.VISIBLE : View.GONE);
         if (!g && s > 0 && !arrastando) {
             long q = Math.min(Estado.posicao, p.bytes());
@@ -284,24 +330,28 @@ public class MainActivity extends Activity {
     private void montaLista() {
         lista.removeAllViews();
         List<Projeto> l = Estado.lista();
-        l.removeIf(p -> p.bytes() == 0);
+        l.removeIf(p -> p.bytes() == 0 && !p.temVolta());
+        boolean falta = false;
+        for (Projeto p : l) falta |= p.bytes() > 0 && !p.salvo();
+        todas.setVisibility(falta ? View.VISIBLE : View.GONE);
+        traz.setVisibility(Estado.temLixeira() ? View.VISIBLE : View.GONE);
         if (l.isEmpty()) { texto(lista, "O que você gravar aparece aqui. Dá para continuar qualquer uma depois.", 16, APAGADO, false); return; }
         for (Projeto p : l) {
             LinearLayout r = linha(lista);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = texto(r, p.nome + "\n" + Estado.relogio(p.segundos()) + (p == Estado.atual ? " · aberta" : ""), 17, p == Estado.atual ? LARANJA : CLARO, false);
+            TextView t = texto(r, p.nome + "\n" + Estado.relogio(p.segundos()) + (p == Estado.atual ? " · aberta" : "") + (p.salvo() ? " · salva" : " · falta salvar"), 17, p == Estado.atual ? LARANJA : CLARO, false);
             t.setPadding(0, dp(12), dp(8), dp(12));
             t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            t.setOnClickListener(v -> { if (Estado.gravando || Estado.salvando) { diz("Pause a gravação antes de abrir outra."); return; } Estado.abrir(p); Estado.posicao = p.bytes(); Estado.aviso = "Aberta. Toque em Continuar gravando para emendar."; tela(); });
+            t.setOnClickListener(v -> { if (Estado.ocupado()) { diz("Pause a gravação antes de abrir outra."); return; } Estado.abrir(p); Estado.posicao = p.bytes(); Estado.aviso = "Aberta. Toque em Continuar gravando para emendar."; tela(); });
             Button x = new Button(this);
             x.setText("Apagar");
             x.setAllCaps(false);
             x.setTextColor(APAGADO);
             x.setBackgroundColor(Color.TRANSPARENT);
             x.setOnClickListener(v -> {
-                if (Estado.gravando || Estado.salvando) return;
-                new AlertDialog.Builder(this).setTitle("Apagar " + p.nome + "?").setMessage("Apaga do app para sempre. O que você já salvou na pasta Música continua lá.").setNegativeButton("Cancelar", null)
-                    .setPositiveButton("Apagar", (d, w) -> { if (Estado.gravando) return; if (p == Estado.atual) Estado.abrir(null); p.apagar(); listaDe = "?"; tela(); }).show();
+                if (Estado.ocupado()) return;
+                new AlertDialog.Builder(this).setTitle("Apagar " + p.nome + "?").setMessage("Fica guardada por 7 dias, e você pode trazer de volta. O que já salvou na pasta Música continua lá.").setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Apagar", (d, w) -> { if (Estado.ocupado()) return; Estado.parar(); Estado.aviso = Estado.paraLixeira(p) ? "" : "Não consegui apagar."; listaDe = "?"; tela(); }).show();
             });
             r.addView(x);
         }
