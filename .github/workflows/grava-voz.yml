@@ -20,8 +20,14 @@ jobs:
       # Guarda a assinatura de teste, para uma versão nova instalar por cima da antiga
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: grava-voz-assinatura
+          path: ~/assinatura
+          key: grava-voz-assinatura-v2
+      - name: Criar a assinatura, só na primeira vez
+        run: |
+          test -f ~/assinatura/gv.keystore && echo "assinatura guardada" && exit 0
+          mkdir -p ~/assinatura
+          keytool -genkeypair -keystore ~/assinatura/gv.keystore -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Grava Voz"
       - name: Compilar
         working-directory: grava-voz
         run: gradle --no-daemon assembleDebug -PvCode=${{ github.run_number }}
