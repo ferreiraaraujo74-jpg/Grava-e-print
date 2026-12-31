@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leitor de Vídeo React 2.2</title>
+<title>Leitor de Vídeo React 2.3</title>
 <style>
 :root{--bg:#0d0d0d;--card:#1a1a1a;--line:#333;--txt:#f2f2f2;--mut:#ababab;--or:#ff7a00;--or2:#ffb066;--ok:#3ecf6e;--err:#ff7070}
 *{box-sizing:border-box}
@@ -41,6 +41,7 @@ button:disabled{opacity:.45}
 .ln{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);align-items:flex-start}
 .ln p{margin:0;flex:1;overflow-wrap:anywhere}.ln button{padding:6px 10px;font-size:14px}
 .ad{color:var(--err);font-weight:700}
+#toast{position:fixed;left:12px;right:12px;bottom:12px;max-width:796px;margin:0 auto;z-index:9;background:#262626;border:1px solid var(--or);border-radius:14px;padding:14px;overflow-wrap:anywhere}#toast .row{margin-top:10px}#toast button.main{width:auto;font-size:15px;padding:11px 14px}
 .btn{background:var(--or);color:#111;font-weight:700;text-decoration:none;border-radius:10px;padding:11px 16px}
 .proj{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.proj span{flex:1;overflow-wrap:anywhere}
 </style>
@@ -69,7 +70,7 @@ button:disabled{opacity:.45}
   <div class="bar hide" id="barw"><i id="bar"></i></div>
 </div>
 
-<div id="player" class="hide"><video id="v" playsinline controls></video></div>
+<div id="player" class="hide"><video id="v" playsinline controls controlsList="nodownload"></video></div>
 
 <div id="out" class="hide">
   <div class="card">
@@ -100,8 +101,9 @@ button:disabled{opacity:.45}
   <div class="row" style="margin-top:10px"><button id="exp">Salvar projeto em arquivo</button><label class="file" style="padding:11px 14px;border-width:1px"><input id="imp" type="file" accept=".json,application/json"><b>Abrir projeto</b></label></div>
   <p class="small" id="storeMsg"></p>
 </div>
-<p class="small" style="text-align:center">Leitor de Vídeo React · versão 2.2</p>
+<p class="small" style="text-align:center">Leitor de Vídeo React · versão 2.3</p>
 </div>
+<div id="toast" class="hide" role="status"><span id="tmsg"></span><div class="row"><button id="tview" class="main hide">Abrir</button><button id="tshare" class="hide">Enviar para outro app</button><button id="tstop" class="hide">Cancelar</button><button id="tx">Fechar</button></div></div>
 
 <script>
 'use strict';
@@ -152,7 +154,7 @@ function openProject(){
 $('exp').onclick=async()=>{
   if(!P)return status('Ainda não tem projeto para salvar.','err');if(BUSY)return;
   const b=new Blob([JSON.stringify(P)],{type:'application/json'}),n=clean(P.name)+'_projeto.json';if(!APP)return download(b,n);
-  ABORT=null;try{await saveApp(b,n);$('storeMsg').textContent='Projeto salvo em Downloads > Leitor React.';}catch(e){$('storeMsg').textContent='Projeto: '+e.message;}
+  ABORT=null;try{await saveApp(b,n);$('storeMsg').textContent='Projeto salvo na pasta '+pasta()+'.';}catch(e){$('storeMsg').textContent='Projeto: '+e.message;}
 };
 $('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f||BUSY)return;try{const j=JSON.parse(await f.text());if(!j.id||!Array.isArray(j.parts))throw 0;P=j;save();openProject();}catch(e){status('Esse arquivo não é um projeto do Leitor.','err');}};
 
@@ -170,11 +172,22 @@ $('cancel').onclick=()=>ABORT&&ABORT.abort();
 const sleep=ms=>new Promise((r,j)=>{const t=setTimeout(r,ms);if(ABORT)ABORT.signal.addEventListener('abort',()=>{clearTimeout(t);j(new DOMException('','AbortError'));},{once:true});});
 function clean(s){return String(s||'').replace(/\.[a-z0-9]{2,4}$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w -]/g,'').trim().replace(/\s+/g,'_').slice(0,40)||'video';}
 const APP=window.App||null; // só existe no aplicativo instalado
-async function saveApp(b,n,tick){
-  let ok=APP.comecar(n,b.type);
-  for(let i=0;ok&&i<b.size;i+=1500000){if(ABORT&&ABORT.signal.aborted){APP.cancelar();throw new DOMException('','AbortError');}
-    const u=await new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>j(f.error);f.readAsDataURL(b.slice(i,i+1500000));});ok=APP.pedaco(u.slice(u.indexOf(',')+1));if(tick)tick(Math.min(1,(i+1500000)/b.size));}
-  if(!ok||!APP.terminar())throw new AppError('não consegui salvar. Veja se tem espaço livre no aparelho.');
+const b64u=b=>new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result.slice(f.result.indexOf(',')+1));f.onerror=()=>j(new AppError('não consegui ler o vídeo. Escolha ele de novo.'));f.readAsDataURL(b);});
+const appErr=()=>new AppError((APP.erro()||'motivo desconhecido')+'.');
+const pasta=()=>APP.onde().replace(/ > [^>]*$/,'');
+const stopped=()=>{if(ABORT&&ABORT.signal.aborted){APP.cancelar();throw new DOMException('','AbortError');}};
+async function feed(b,tick){for(let i=0;i<b.size;i+=1500000){stopped();if(!APP.pedaco(await b64u(b.slice(i,i+1500000))))throw appErr();if(tick)tick(Math.min(1,(i+1500000)/b.size));}}
+async function saveApp(b,n,tick){if(!APP.comecar(n,b.type))throw appErr();await feed(b,tick);if(!APP.terminar(b.size))throw appErr();}
+// o Android copia os pedaços direto do vídeo original; se não der, vai pela memória
+async function saveCut(ranges,n,tick){
+  const c=layout(MP4,ranges);
+  if(APP.temVideo(FILE.size)){try{
+    if(!APP.comecar(n,'video/mp4'))throw appErr();await feed(new Blob([c.head]));
+    APP.copiar(c.parts.map(p=>p[0]+'-'+p[1]).join(','));
+    for(;;){stopped();const q=APP.progresso();if(q<0)throw appErr();if(tick)tick(q/100);if(q>=100)break;await new Promise(r=>setTimeout(r,120));}
+    if(!APP.terminar(c.size))throw appErr();return;
+  }catch(e){if(e.name==='AbortError')throw e;APP.cancelar();}}
+  await saveApp(new Blob([c.head,...await solid(FILE,c.parts)],{type:'video/mp4'}),n,tick);
 }
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000);}
 
@@ -206,20 +219,31 @@ $('v').ontimeupdate=()=>{if(STOPAT!=null&&$('v').currentTime>=STOPAT){$('v').pau
 const cc=(d,o)=>String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3));
 const u64=(d,o)=>d.getUint32(o)*4294967296+d.getUint32(o+4);
 function boxes(d,s,e){const r=[];while(s+8<=e){let n=d.getUint32(s),h=8;const t=cc(d,s+4);if(n===1){n=u64(d,s+8);h=16;}else if(n===0)n=e-s;if(n<h||s+n>e)break;r.push({t,s,b:s+h,e:s+n});s+=n;}return r;}
+function fragments(d,kids,mo){
+  const def={},r={},ex=kids.find(k=>k.t==='mvex');if(ex)boxes(d,ex.b,ex.e).filter(x=>x.t==='trex').forEach(x=>def[d.getUint32(x.b+4)]=[12,16,20].map(o=>d.getUint32(x.b+o)));
+  for(const[at,buf]of mo){const q=new DataView(buf),top=boxes(q,0,buf.byteLength)[0];
+    for(const tf of boxes(q,top.b,top.e).filter(x=>x.t==='traf')){const k=boxes(q,tf.b,tf.e),h=k.find(x=>x.t==='tfhd'),fl=q.getUint32(h.b)&0xffffff,id=q.getUint32(h.b+4);let o=h.b+8,base=at,[du,sz,fg]=def[id]||[0,0,0];
+      if(fl&1){base=u64(q,o);o+=8;}if(fl&2)o+=4;if(fl&8){du=q.getUint32(o);o+=4;}if(fl&16){sz=q.getUint32(o);o+=4;}if(fl&32)fg=q.getUint32(o);
+      const g=r[id]=r[id]||{size:[],dts:[0],cts:[],off:[],sync:[]},td=k.find(x=>x.t==='tfdt');let t=td?(q.getUint8(td.b)?u64(q,td.b+4):q.getUint32(td.b+4)):g.dts[g.size.length],pos=base;
+      for(const u of k.filter(x=>x.t==='trun')){const f=q.getUint32(u.b)&0xffffff,n=q.getUint32(u.b+4);let p=u.b+8,ff=null;if(f&1){pos=base+q.getInt32(p);p+=4;}if(f&4){ff=q.getUint32(p);p+=4;}
+        for(let i=0;i<n;i++){let a=du,z=sz,w=i||ff===null?fg:ff,c=0;if(f&256){a=q.getUint32(p);p+=4;}if(f&512){z=q.getUint32(p);p+=4;}if(f&1024){w=q.getUint32(p);p+=4;}if(f&2048){c=q.getInt32(p);p+=4;}
+          const N=g.size.length;g.dts[N]=t;g.size.push(z);g.cts.push(c);g.off.push(pos);g.sync.push(w&0x10000?0:1);pos+=z;t+=a;g.dts[N+1]=t;}}}}
+  return r;
+}
 async function openMp4(file){
-  let pos=0,moov=null,ftyp=null;
+  let pos=0,moov=null,ftyp=null;const mo=[];
   while(pos+8<=file.size){
     const d=new DataView(await file.slice(pos,pos+16).arrayBuffer());let n=d.getUint32(0);const t=cc(d,4);
     if(n===1)n=u64(d,8);else if(n===0)n=file.size-pos;
     if(n<8||!/^[\w ©-]{4}$/.test(t))break;
     if(t==='ftyp')ftyp=new Uint8Array(await file.slice(pos,pos+n).arrayBuffer());
     if(t==='moov')moov=await file.slice(pos,pos+n).arrayBuffer();
-    if(t==='moof')throw new AppError('mp4 fragmentado');
-    pos+=n;if(moov&&ftyp)break;
+    if(t==='moof')mo.push([pos,await file.slice(pos,pos+n).arrayBuffer()]);
+    pos+=n;
   }
   if(!moov)throw new AppError('não é mp4');
   const d=new DataView(moov),U=(a,b)=>new Uint8Array(moov.slice(a,b)),top=boxes(d,0,moov.byteLength)[0],kids=boxes(d,top.b,top.e);
-  if(kids.some(k=>k.t==='mvex'))throw new AppError('mp4 fragmentado');
+  const frag=mo.length?fragments(d,kids,mo):null;
   const mv=kids.find(k=>k.t==='mvhd'),mts=d.getUint32(mv.b+(d.getUint8(mv.b)?20:12));
   const out={ftyp:ftyp||U(0,0),video:null,audio:null};
   for(const k of kids.filter(k=>k.t==='trak')){
@@ -229,6 +253,8 @@ async function openMp4(file){
     const key=kind==='vide'?'video':'audio';if(out[key])continue;
     const md=f(mdia,'mdhd'),ts=d.getUint32(md.b+(d.getUint8(md.b)?20:12));
     const minf=boxes(d,f(mdia,'minf').b,f(mdia,'minf').e),st=boxes(d,f(minf,'stbl').b,f(minf,'stbl').e);
+    const tk=f(c,'tkhd'),sd=f(st,'stsd'),base={ts,shift:0,tkEnd:U(tk.e-60,tk.e),hdlr:U(hd.s,hd.e),lang:U(md.e-4,md.e),stsd:U(sd.s,sd.e),mhead:minf.filter(x=>x.t!=='stbl').map(x=>U(x.s,x.e)),pres(i){return(this.dts[i]+this.cts[i])/this.ts+this.shift;}};
+    if(frag){const g=frag[d.getUint32(tk.b+(d.getUint8(tk.b)?20:12))];if(g&&g.size.length)out[key]={...base,...g,n:g.size.length};continue;}
     const sz=f(st,'stsz');if(!sz)throw new AppError('mp4 sem tabela');
     const fix=d.getUint32(sz.b+4),n=d.getUint32(sz.b+8);if(!n)continue;
     const size=new Uint32Array(n),dts=new Float64Array(n+1),cts=new Int32Array(n),off=new Float64Array(n),sync=new Uint8Array(n);
@@ -245,8 +271,7 @@ async function openMp4(file){
     let shift=0;const ed=f(c,'edts');
     if(ed){const el=boxes(d,ed.b,ed.e).find(x=>x.t==='elst');if(el){const v1=d.getUint8(el.b),q=d.getUint32(el.b+4),w=v1?20:12;let empty=0;
       for(let j=0;j<q;j++){const o=el.b+8+w*j,du=v1?u64(d,o):d.getUint32(o),neg=v1?d.getInt32(o+8):d.getInt32(o+4),mt=v1?u64(d,o+8):neg;if(neg===-1)empty+=du/mts;else{shift=empty-mt/ts;break;}}}}
-    const tk=f(c,'tkhd'),sd=f(st,'stsd');
-    out[key]={ts,n,size,dts,cts,off,sync,shift,tkEnd:U(tk.e-60,tk.e),hdlr:U(hd.s,hd.e),lang:U(md.e-4,md.e),stsd:U(sd.s,sd.e),mhead:minf.filter(x=>x.t!=='stbl').map(x=>U(x.s,x.e)),pres(i){return(dts[i]+cts[i])/ts+shift;}};
+    out[key]={...base,n,size,dts,cts,off,sync,shift};
   }
   if(!out.video)throw new AppError('sem imagem');
   out.dur=out.video.dts[out.video.n]/out.video.ts;
@@ -271,7 +296,8 @@ async function solid(file,parts,tick){
   }
   return out;
 }
-async function cutMp4(file,m,ranges,tick){
+async function cutMp4(file,m,ranges,tick){const c=layout(m,ranges);return new Blob([c.head,...await solid(file,c.parts,tick)],{type:'video/mp4'});}
+function layout(m,ranges){
   const V=m.video,A=m.audio,vs=[],as=[];let base=0,D=0;
   const segs=ranges.map(([a,b])=>{
     let k=0;for(let i=0;i<V.n;i++){if(V.sync[i]){if(V.pres(i)<=a+0.01)k=i;else break;}}
@@ -317,7 +343,7 @@ async function cutMp4(file,m,ranges,tick){
   const arr2=l=>{const r=new Uint8Array(12+4*l.length),d=new DataView(r.buffer);d.setUint32(8,l.length);l.forEach((x,i)=>d.setUint32(12+4*i,x));return r;};
   const make=head=>box('moov',box('mvhd',u32(0,0,0,V.ts,Math.round(base),0x10000,0x1000000,0,0,...ID,0,0,0,0,0,0,3)),trak(V,vs,vc,1,base,D,head),...(as.length?[trak(A,as,ac,2,aT,0,head)]:[]));
   const head=m.ftyp.length+make(0).length+8;
-  return new Blob([m.ftyp,make(head),u32(size+8),'mdat',...await solid(file,parts,tick)],{type:'video/mp4'});
+  return{head:join([m.ftyp,make(head),u32(size+8),new TextEncoder().encode('mdat')]),parts,size:head+size};
 }
 /* áudio em AAC puro, pequeno, para a IA ouvir */
 function aacCfg(T){
@@ -560,7 +586,7 @@ function clip(x,num,isHook,arrows){
   <div class="row"><label class="use"><input type="checkbox" data-act="use" data-id="${x.id}" ${x.use?'checked':''}><span>${num?`Fala ${num}: `:''}${esc(isHook?'gancho de abertura':x.title||'trecho')}</span></label>${x.score?`<span class="score">${x.score}</span>`:''}</div>
   <div class="row adj" style="margin-top:8px"><span class="time">${fmt(x.start)} – ${fmt(x.end)}</span><span class="small">${Math.round(x.end-x.start)} s</span></div>
   <p class="quote">${esc(textOf(x.start,x.end))}</p>${x.why?`<p class="small" style="margin:0 0 8px">${esc(x.why)}</p>`:''}
-  <div class="row adj"><button data-act="play" data-id="${x.id}">▶ Ver</button><button data-act="cut" data-id="${x.id}">Baixar</button>
+  <div class="row adj"><button data-act="play" data-id="${x.id}">▶ Ver</button><button data-act="cut" data-id="${x.id}">${APP?'Salvar':'Baixar'}</button>
   <button data-act="s-" data-id="${x.id}">Início −1s</button><button data-act="s+" data-id="${x.id}">Início +1s</button><button data-act="e-" data-id="${x.id}">Fim −1s</button><button data-act="e+" data-id="${x.id}">Fim +1s</button>
   ${arrows?`<button data-act="up" data-id="${x.id}" aria-label="Subir">↑</button><button data-act="down" data-id="${x.id}" aria-label="Descer">↓</button>`:''}</div>
   ${isHook||!x.use?'':ta('op',x.id,esc(x.q||'O que você acha disso?'),x.op,'Escreva ou dite do seu jeito')+ta('narr',x.id,'Narração (pode mudar)',x.narr)}</div>`;
@@ -619,7 +645,8 @@ $('copyScript').onclick=()=>copy(scriptText(),$('copyScript'));
 
 /* ===== baixar trechos ===== */
 const range=x=>[Math.max(0,x.start-0.2),Math.min(P.total,x.end+0.6)];
-const say=t=>$('cutMsg').textContent=t;
+const say=(t,st='')=>{$('cutMsg').textContent=t;$('tmsg').textContent=t;$('tmsg').className=st;$('toast').classList.toggle('hide',!t);$('tstop').classList.toggle('hide',!BUSY||!!st);$('tx').classList.toggle('hide',BUSY&&!st);['tview','tshare'].forEach(i=>$(i).classList.toggle('hide',!(APP&&st==='ok')));};
+$('tx').onclick=()=>$('toast').classList.add('hide');$('tstop').onclick=()=>ABORT&&ABORT.abort();$('tview').onclick=()=>APP.abrir();$('tshare').onclick=()=>APP.compartilhar();
 async function record([a,b],label){ // plano B: grava enquanto toca
   const v=await loadV();if(!v.captureStream||!window.MediaRecorder)throw new AppError('Este navegador não corta esse tipo de vídeo. Abra no Chrome ou use um vídeo MP4.');
   $('player').classList.remove('hide');STOPAT=null;v.pause();
@@ -634,29 +661,35 @@ async function record([a,b],label){ // plano B: grava enquanto toca
 // trechos prontos ficam na tela, para salvar de novo se um download falhar
 let READY=[];
 function clearReady(){READY.forEach(r=>URL.revokeObjectURL(r.u));READY=[];$('ready').innerHTML='';}
+function saved(name){const d=document.createElement('div');d.className='proj';d.innerHTML=`<span>${esc(name)}</span><b class="ok">Salvo</b>`;$('ready').appendChild(d);}
 async function ready(b,name){
-  if(APP){await saveApp(b,name,p=>say(`Salvando ${name}: ${Math.round(p*100)}%`));const d=document.createElement('div');d.className='proj';d.innerHTML=`<span>${esc(name)}</span><b class="ok">Salvo</b>`;$('ready').appendChild(d);return;}
+  if(APP)return saveApp(b,name,p=>say(`Salvando ${name}: ${Math.round(p*100)}%`)).then(()=>saved(name));
   const u=URL.createObjectURL(b);READY.push({u});const d=document.createElement('div');d.className='proj';d.innerHTML=`<span>${esc(name)}<br><span class="small">${(b.size/1048576).toFixed(1).replace('.',',')} MB</span></span><a class="btn" download="${esc(name)}" href="${u}">Salvar</a>`;$('ready').appendChild(d);d.querySelector('a').click();}
 async function cuts(l){
-  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.');throw new AppError('Escolha o vídeo original primeiro.');}
+  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.','err');throw new AppError('Escolha o vídeo original primeiro.');}
   await prepare();const N=numbers();clearReady();
   try{for(let i=0;i<l.length;i++){
     const x=l[i],lab=`Cortando ${i+1} de ${l.length}`;say(lab+'...');
-    const b=MP4.bad?await record(range(x),lab):await cutMp4(FILE,MP4,[range(x)]);
-    await ready(b,`${N[x.id]?pad(N[x.id]):'reserva'}_${clean(x===P.hook?'gancho':x.title||'trecho '+fmt(x.start).replace(/:/g,'-'))}.${/webm/.test(b.type)?'webm':'mp4'}`);
+    const nm=`${N[x.id]?pad(N[x.id]):'reserva'}_${clean(x===P.hook?'gancho':x.title||'trecho '+fmt(x.start).replace(/:/g,'-'))}`;
+    if(APP&&!MP4.bad){await saveCut([range(x)],nm+'.mp4',p=>say(`Salvando ${i+1} de ${l.length}: ${Math.round(p*100)}%`));saved(nm+'.mp4');}
+    else{const b=MP4.bad?await record(range(x),lab):await cutMp4(FILE,MP4,[range(x)]);await ready(b,nm+(/webm/.test(b.type)?'.webm':'.mp4'));}
     if(i+1<l.length&&!APP)await sleep(2500);
-  }}catch(e){say(e.name==='AbortError'?'Cancelado.':'Não deu para cortar: '+e.message);throw e;}
-  say(APP?`${l.length>1?l.length+' trechos salvos':'Trecho salvo'} na Galeria, em Filmes > Leitor React.`:l.length>1?`${l.length} trechos prontos, na ordem do roteiro. Se algum download falhar, toque em Salvar ao lado dele.`:'Trecho pronto. Se o download falhar, toque em Salvar.');status('');
+  }}catch(e){say(e.name==='AbortError'?'Cancelado.':'Não salvou: '+e.message,'err');throw e;}
+  say(APP?`${l.length>1?l.length+' trechos salvos':'Trecho salvo'} na pasta ${pasta()}.`:l.length>1?`${l.length} trechos prontos, na ordem do roteiro. Se algum download falhar, toque em Salvar ao lado dele.`:'Trecho pronto. Se o download falhar, toque em Salvar.','ok');status('');
 }
 const allUsed=()=>[...(P.hook&&P.hook.use?[P.hook]:[]),...usedItems()];
-$('dlAll').onclick=()=>allUsed().length?work(()=>cuts(allUsed())):say('Marque pelo menos um trecho.');
-$('dlOne').onclick=()=>{const l=allUsed();if(!l.length)return say('Marque pelo menos um trecho.');work(async()=>{
-  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.');throw new AppError('Escolha o vídeo original primeiro.');}
-  await prepare();if(MP4.bad){say('Para esse tipo de vídeo, use "Baixar trechos separados".');return;}
-  say('Juntando...');clearReady();try{const b=await cutMp4(FILE,MP4,l.map(range),p=>say(`Juntando: ${Math.round(p*100)}%`));await ready(b,clean(P.name)+'_trechos.mp4');}catch(e){say(e.name==='AbortError'?'Cancelado.':'Não deu para juntar: '+e.message);throw e;}say(APP?'Vídeo salvo na Galeria, em Filmes > Leitor React.':'Pronto. Se o download falhar, toque em Salvar aqui embaixo.');
+$('dlAll').onclick=()=>allUsed().length?work(()=>cuts(allUsed())):say('Marque pelo menos um trecho.','err');
+$('dlOne').onclick=()=>{const l=allUsed();if(!l.length)return say('Marque pelo menos um trecho.','err');work(async()=>{
+  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.','err');throw new AppError('Escolha o vídeo original primeiro.');}
+  await prepare();if(MP4.bad){say('Para esse tipo de vídeo, salve os trechos separados.','err');return;}
+  say('Juntando...');clearReady();const nm=clean(P.name)+'_trechos.mp4';
+  try{const rs=l.map(range);if(APP){await saveCut(rs,nm,p=>say(`Salvando o vídeo: ${Math.round(p*100)}%`));saved(nm);}else await ready(await cutMp4(FILE,MP4,rs,p=>say(`Juntando: ${Math.round(p*100)}%`)),nm);}
+  catch(e){say(e.name==='AbortError'?'Cancelado.':'Não salvou: '+e.message,'err');throw e;}
+  say(APP?'Vídeo salvo na pasta '+pasta()+'.':'Pronto. Se o download falhar, toque em Salvar na lista de trechos prontos.','ok');
 });};
 
 window.voltar=()=>{if(!$('player').classList.contains('hide')){closePlayer();return true;}return false;};
+if(APP){$('dlAll').textContent='Salvar trechos na Galeria';$('dlOne').textContent='Salvar tudo em um vídeo só';}
 listProjs();if(!$('key').value)$('cfg').open=true;
 loadModels().catch(()=>{});
 </script>
