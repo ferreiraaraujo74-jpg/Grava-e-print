@@ -1,4 +1,4 @@
-package com.leitorreact.app;
+package com.leitorshorts.app;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -198,12 +198,12 @@ public class MainActivity extends Activity {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, nome);
                 v.put(MediaStore.MediaColumns.MIME_TYPE, tipo);
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, pasta + "/Leitor React");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, pasta + "/Leitor Shorts");
                 v.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 uri = getContentResolver().insert(colecao, v);
                 saida = uri == null ? null : getContentResolver().openOutputStream(uri);
                 if (saida == null) throw new IOException("o Android não criou o arquivo");
-                onde = pasta + " > Leitor React > " + nome;
+                onde = pasta + " > Leitor Shorts > " + nome;
                 tipoPronto = tipo;
                 return true;
             } catch (Exception e) {
@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
 
         /** Monta o vídeo completo. pecas: [{u, a, b}]; sem u, é um trecho do vídeo original. */
         @JavascriptInterface
-        public void montar(String pecas, int altura, String nome) {
+        public void montar(String pecas, int lado, String nome, String titulo, String quadro) {
             montagem = 0;
             erro = "";
             List<Montador.Peca> l = new ArrayList<>();
@@ -295,7 +295,7 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         throw new IOException(o.has("u") ? "um vídeo de narração foi apagado ou mudou de lugar. Escolha ele de novo" : "escolha o vídeo original de novo");
                     }
-                    l.add(new Montador.Peca(u, o.optLong("a"), o.optLong("b")));
+                    l.add(new Montador.Peca(u, o.optLong("a"), o.optLong("b"), !o.has("u")));
                 }
             } catch (Exception e) {
                 erro = String.valueOf(e.getMessage());
@@ -315,16 +315,16 @@ public class MainActivity extends Activity {
                     montagem = -1;
                     return;
                 }
-                principal.post(() -> comecarMontagem(certas, altura, nome, temp, pasta, vez));
+                principal.post(() -> comecarMontagem(certas, lado, titulo, quadro, nome, temp, pasta, vez));
             }).start();
         }
 
-        private void comecarMontagem(List<Montador.Peca> l, int altura, String nome, File temp, File pasta, int vez) {
+        private void comecarMontagem(List<Montador.Peca> l, int lado, String titulo, String quadro, String nome, File temp, File pasta, int vez) {
                 if (vez != vezMontagem) return;
                 montador.cancelar();
                 temp.delete();
                 try {
-                    montador.montar(MainActivity.this, l, altura, temp, new Montador.Aviso() {
+                    montador.montar(MainActivity.this, l, lado, titulo, quadro, temp, new Montador.Aviso() {
                         @Override
                         public void pronto() {
                             Montador.limpar(pasta);

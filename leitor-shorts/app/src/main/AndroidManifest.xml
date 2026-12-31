@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Leitor React"
+        android:label="Leitor Shorts"
         android:theme="@style/Tema">
         <activity
             android:name=".MainActivity"

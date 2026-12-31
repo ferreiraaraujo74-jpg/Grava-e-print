@@ -1,17 +1,17 @@
 plugins { id("com.android.application") }
 
 android {
-    namespace = "com.leitorreact.app"
+    namespace = "com.leitorshorts.app"
     compileSdk = 34
     // a mesma assinatura em toda versão, para a nova instalar por cima da antiga
-    val chave = File(System.getProperty("user.home"), "assinatura/lr.keystore")
+    val chave = File(System.getProperty("user.home"), "assinatura/ls.keystore")
     if (chave.exists()) signingConfigs.getByName("debug").storeFile = chave
     defaultConfig {
-        applicationId = "com.leitorreact.app"
+        applicationId = "com.leitorshorts.app"
         minSdk = 29
         targetSdk = 34
         versionCode = (project.findProperty("vCode") as String?)?.toInt() ?: 1
-        versionName = "3.0"
+        versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

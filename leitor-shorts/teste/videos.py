@@ -26,6 +26,8 @@ def conferir(caso):
     f = f"saida_{caso}.mp4"
     i = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", f]))["streams"]
     v = [x for x in i if x["codec_type"] == "video"][0]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", f, "-frames:v", "1", f"quadro_{caso}.png"], check=True)
+    tela = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", f"quadro_{caso}.png"], text=True).strip()
     print("==", caso, [(x["codec_name"], x.get("width"), x.get("height"), x["duration"]) for x in i])
     p = subprocess.run(["ffmpeg", "-i", f, "-vf", "crop=60:60,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
                         "-af", "silencedetect=n=-30dB:d=0.3", "-f", "null", "/dev/null"], capture_output=True, text=True)
@@ -46,8 +48,15 @@ def conferir(caso):
         print(f"pedaço {n} {nome}: devia {alvo:.2f} imagem {img:.2f} som {dif:+.3f}")
         ruim += abs(dif) > 0.12 or abs(img - alvo) > 0.4
         base += d
-    assert {x["codec_name"] for x in i} == {"h264", "aac"} and (v["width"], v["height"]) == (1280, 720)
+    assert {x["codec_name"] for x in i} == {"h264", "aac"} and tela == "720,1280", tela
     assert abs(float(v["duration"]) - base) < 0.6, v["duration"]
+    # faixa do título: tem laranja no alto do original e não tem na narração
+    def laranja(t):
+        b = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t), "-i", f, "-frames:v", "1", "-vf", "scale=72:128", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        return sum(b[k] > 170 and 40 < b[k + 1] < 130 and b[k + 2] < 60 for k in range(0, 72 * 45 * 3, 3))
+    lar = laranja(2), laranja(9)
+    print("título no original:", lar[0], "na narração:", lar[1])
+    ruim += lar[0] < 100 or lar[1] > 5
     print("RESULTADO", caso, "JUNTOS" if not ruim else f"{ruim} fora")
     return not ruim
 

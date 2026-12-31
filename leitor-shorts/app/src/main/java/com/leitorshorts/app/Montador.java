@@ -1,14 +1,24 @@
-package com.leitorreact.app;
+package com.leitorshorts.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
+import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.FrameDropEffect;
+import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.DefaultEncoderFactory;
@@ -20,6 +30,8 @@ import androidx.media3.transformer.ExportResult;
 import androidx.media3.transformer.ProgressHolder;
 import androidx.media3.transformer.Transformer;
 import androidx.media3.transformer.VideoEncoderSettings;
+
+import com.google.common.collect.ImmutableList;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -33,18 +45,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Junta trechos e narrações de formatos diferentes em um MP4 deitado (16:9). Usar só na thread principal. */
+/** Junta trechos e narrações de formatos diferentes em um MP4 em pé (9:16). Usar só na thread principal. */
 public class Montador {
     /** Um pedaço: o vídeo inteiro (fim = 0) ou só de inicio a fim, em milissegundos. */
     public static class Peca {
         final Uri uri;
         final long inicio;
         final long fim;
+        final boolean original; // do vídeo reagido: leva o título e o enquadramento escolhido
 
-        public Peca(Uri uri, long inicio, long fim) {
+        public Peca(Uri uri, long inicio, long fim, boolean original) {
             this.uri = uri;
             this.inicio = inicio;
             this.fim = fim;
+            this.original = original;
         }
     }
 
@@ -90,7 +104,7 @@ public class Montador {
                     prontas.put(p.uri, u);
                 }
             }
-            saida.add(new Peca(u, p.inicio, p.fim > 0 ? p.fim : imagem));
+            saida.add(new Peca(u, p.inicio, p.fim > 0 ? p.fim : imagem, p.original));
         }
         return saida;
     }
@@ -133,8 +147,38 @@ public class Montador {
         return Uri.fromFile(copia);
     }
 
-    public void montar(Context c, List<Peca> pecas, int altura, File destino, Aviso aviso) {
-        int largura = altura * 16 / 9;
+    /** O título, em uma imagem transparente do tamanho do vídeo. Longe do topo e do pé, onde o YouTube põe os botões. */
+    static Bitmap desenharTitulo(String texto, int largura, int altura, String quadro) {
+        Bitmap b = Bitmap.createBitmap(largura, altura, Bitmap.Config.ARGB_8888);
+        TextPaint t = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        t.setColor(Color.WHITE);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        int caixa = Math.round(largura * 0.84f);
+        StaticLayout l = null;
+        for (float tam = largura * 0.075f; tam > largura * 0.04f; tam *= 0.92f) { // diminui até caber em 3 linhas
+            t.setTextSize(tam);
+            l = StaticLayout.Builder.obtain(texto, 0, texto.length(), t, caixa)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER).build();
+            if (l.getLineCount() <= 3) break;
+        }
+        float margem = largura * 0.03f;
+        float topoDoVideo = quadro.equals("inteiro") ? altura / 2f - largura * 9 / 32f : quadro.equals("perto") ? altura / 2f - largura / 2f : altura;
+        float y = Math.max(altura * 0.11f, Math.min(altura * 0.2f, topoDoVideo - l.getHeight() - 3 * margem));
+        Canvas c = new Canvas(b);
+        Paint fundo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fundo.setColor(0xE6D35400);
+        c.drawRoundRect((largura - caixa) / 2f - margem, y - margem, (largura + caixa) / 2f + margem, y + l.getHeight() + margem, margem, margem, fundo);
+        c.translate((largura - caixa) / 2f, y);
+        l.draw(c);
+        return b;
+    }
+
+    /** lado: a largura do vídeo em pé (720 ou 1080). quadro: inteiro, perto ou cheio. */
+    public void montar(Context c, List<Peca> pecas, int lado, String titulo, String quadro, File destino, Aviso aviso) {
+        int largura = lado;
+        int altura = lado * 16 / 9;
+        OverlayEffect faixa = titulo.isEmpty() ? null : new OverlayEffect(ImmutableList.of(
+                BitmapOverlay.createStaticBitmapOverlay(desenharTitulo(titulo, largura, altura, quadro))));
         List<EditedMediaItem> itens = new ArrayList<>();
         for (Peca p : pecas) {
             MediaItem.Builder m = new MediaItem.Builder().setUri(p.uri);
@@ -144,8 +188,14 @@ public class Montador {
             }
             List<Effect> efeitos = new ArrayList<>();
             efeitos.add(FrameDropEffect.createDefaultFrameDropEffect(30f));
-            // cabe inteiro na tela; vídeo em pé ganha faixas pretas dos lados
-            efeitos.add(Presentation.createForWidthAndHeight(largura, altura, Presentation.LAYOUT_SCALE_TO_FIT));
+            // a narração enche a tela; o original segue o enquadramento escolhido
+            boolean encher = !p.original || quadro.equals("cheio");
+            if (p.original && quadro.equals("perto")) {
+                efeitos.add(Presentation.createForAspectRatio(1f, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
+            }
+            efeitos.add(Presentation.createForWidthAndHeight(largura, altura,
+                    encher ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
+            if (p.original && faixa != null) efeitos.add(faixa);
             itens.add(new EditedMediaItem.Builder(m.build()).setEffects(new Effects(Collections.emptyList(), efeitos)).build());
         }
         Composition tudo = new Composition.Builder(Collections.singletonList(new EditedMediaItemSequence(itens)))
@@ -157,7 +207,7 @@ public class Montador {
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(new DefaultEncoderFactory.Builder(c)
                         .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder()
-                                .setBitrate(altura >= 1080 ? 10_000_000 : 6_000_000).build())
+                                .setBitrate(lado >= 1080 ? 10_000_000 : 6_000_000).build())
                         .build())
                 .addListener(new Transformer.Listener() {
                     @Override

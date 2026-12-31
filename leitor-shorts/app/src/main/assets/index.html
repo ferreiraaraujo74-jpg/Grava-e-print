@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leitor de Vídeo React 3.0</title>
+<title>Leitor Shorts 1.0</title>
 <style>
 :root{--bg:#0d0d0d;--card:#1a1a1a;--line:#333;--txt:#f2f2f2;--mut:#ababab;--or:#ff7a00;--or2:#ffb066;--ok:#3ecf6e;--err:#ff7070}
 *{box-sizing:border-box}
@@ -48,7 +48,7 @@ button:disabled{opacity:.45}
 </head>
 <body>
 <div class="wrap">
-<h1>Leitor de Vídeo <span>React</span></h1>
+<h1>Leitor <span>Shorts</span></h1>
 
 <details class="card" id="cfg"><summary><b>Chave do Gemini</b> <span id="keyState" class="small"></span></summary>
   <label for="key">Cole aqui a sua chave</label>
@@ -62,9 +62,9 @@ button:disabled{opacity:.45}
 <div class="card">
   <h2>Vídeo original</h2>
   <label class="file"><input id="video" type="file" accept="video/*"><span id="fname"><b>Toque para escolher o vídeo</b></span></label>
-  <label for="dur">Duração do seu react</label>
-  <select id="dur"><option value="3">3 minutos</option><option value="8">8 minutos</option><option value="15" selected>15 minutos</option></select>
-  <div style="margin-top:12px"><button id="go" class="main">Analisar e montar roteiro</button></div>
+  <label for="dur">Duração do Short</label>
+  <select id="dur"><option value="55">Até 0:55, mais seguro contra bloqueio</option><option value="90" selected>1:30</option><option value="120">2:00</option><option value="170">2:50, quase no limite de 3:00</option></select>
+  <div style="margin-top:12px"><button id="go" class="main">Analisar e sugerir 3 Shorts</button></div>
   <div class="row" style="margin-top:8px"><button id="manual">Só cortar trechos, sem IA</button><button id="cancel" class="hide">Cancelar</button></div>
   <div id="status" class="small" role="status"></div>
   <div class="bar hide" id="barw"><i id="bar"></i></div>
@@ -73,24 +73,29 @@ button:disabled{opacity:.45}
 <div id="player" class="hide"><video id="v" playsinline controls controlsList="nodownload"></video></div>
 
 <div id="out" class="hide">
+  <div class="card hide" id="ideas"><h2>Ideias de Short</h2><div class="row" id="ilist"></div><p class="small" id="iwhy" style="margin:10px 0 0"></p></div>
   <div class="card">
-    <h2>Tempo do react</h2>
+    <h2>Tempo do Short</h2>
     <div id="meter"></div>
     <div class="row">
       <button id="copyScript">Copiar roteiro</button>
       <button id="dlAll">Baixar trechos separados</button>
       <button id="dlOne">Baixar todos em um vídeo só</button>
-      <button id="redo">Refazer só o roteiro</button>
+      <button id="redo">Refazer as 3 ideias</button>
     </div>
     <p class="small" id="cutMsg" role="status"></p><div id="ready"></div>
   </div>
   <div class="card hide" id="final">
-    <h2>Vídeo completo</h2>
+    <h2>Montar o Short</h2>
     <p class="small" id="nvinfo" style="margin:0 0 10px"></p>
     <button id="nvall">Colocar os vídeos das narrações</button>
+    <label for="ban">Título na tela, em cima do vídeo original</label>
+    <input id="ban" type="text" maxlength="60" placeholder="Deixe vazio para não aparecer">
+    <label for="enq">Vídeo original no Short em pé</label>
+    <select id="enq"><option value="inteiro">Inteiro, com faixas pretas</option><option value="perto">Mais perto, corta um pouco dos lados</option><option value="cheio">Tela cheia, corta bastante dos lados</option></select>
     <label for="qual">Qualidade</label>
-    <select id="qual"><option value="1080">1080p, melhor para o YouTube</option><option value="720">720p, monta mais rápido</option></select>
-    <div style="margin-top:12px"><button id="mount" class="main">Montar vídeo completo</button></div>
+    <select id="qual"><option value="1080">1080 x 1920, melhor qualidade</option><option value="720">720 x 1280, monta mais rápido</option></select>
+    <div style="margin-top:12px"><button id="mount" class="main">Montar Short</button></div>
   </div>
   <div class="row" style="margin-bottom:12px"><button id="tabS" class="on">Roteiro</button><button id="tabT">Transcrição</button></div>
   <div id="script">
@@ -109,7 +114,7 @@ button:disabled{opacity:.45}
   <div class="row" style="margin-top:10px"><button id="exp">Salvar projeto em arquivo</button><label class="file" style="padding:11px 14px;border-width:1px"><input id="imp" type="file" accept=".json,application/json"><b>Abrir projeto</b></label></div>
   <p class="small" id="storeMsg"></p>
 </div>
-<p class="small" style="text-align:center">Leitor de Vídeo React · versão 3.0</p>
+<p class="small" style="text-align:center">Leitor Shorts · versão 1.0</p>
 </div>
 <div id="toast" class="hide" role="status"><span id="tmsg"></span><div class="row"><button id="tview" class="main hide">Abrir</button><button id="tshare" class="hide">Enviar para outro app</button><button id="tstop" class="hide">Cancelar</button><button id="tx">Fechar</button></div></div>
 
@@ -134,7 +139,7 @@ if(!STORE_OK)$('storeMsg').textContent='Neste modo o navegador não deixa guarda
 let P=null,FILE=null,MP4=null,URLV=null;
 function projs(){try{return JSON.parse(get('lvr_projs')||'[]');}catch(e){return[];}}
 function save(){
-  if(!P)return;P.at=Date.now();
+  if(!P)return;if(P.alts)stash();P.at=Date.now();
   let l=[P,...projs().filter(x=>x.id!==P.id)].slice(0,10);
   while(l.length&&!put('lvr_projs',JSON.stringify(l))){if(l.length===1){if(STORE_OK)$('storeMsg').textContent='Não consegui guardar aqui. Use "Salvar projeto em arquivo".';break;}l.pop();}
   listProjs();
@@ -153,7 +158,7 @@ $('projs').onclick=e=>{
 };
 function openProject(){
   clearReady();
-  $('dur').value=String(P.dur||15);
+  $('dur').value=String(P.dur||90);
   if(P.items)render();else $('out').classList.add('hide');
   const same=FILE&&FILE.name===P.name&&FILE.size===P.size;
   if(!same){FILE=null;MP4=null;$('video').value='';$('fname').innerHTML='<b>Escolha de novo o vídeo:</b><br>'+esc(P.name);closePlayer();}
@@ -164,7 +169,7 @@ $('exp').onclick=async()=>{
   const b=new Blob([JSON.stringify(P)],{type:'application/json'}),n=clean(P.name)+'_projeto.json';if(!APP)return download(b,n);
   ABORT=null;try{await saveApp(b,n);$('storeMsg').textContent='Projeto salvo na pasta '+pasta()+'.';}catch(e){$('storeMsg').textContent='Projeto: '+e.message;}
 };
-$('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f||BUSY)return;try{const j=JSON.parse(await f.text());if(!j.id||!Array.isArray(j.parts))throw 0;P=j;save();openProject();}catch(e){status('Esse arquivo não é um projeto do Leitor.','err');}};
+$('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f||BUSY)return;try{const j=JSON.parse(await f.text());if(!j.id||!Array.isArray(j.parts))throw 0;if(!j.alts&&j.dur<=15){P={id:'p'+Date.now(),name:j.name,size:j.size,total:j.total,parts:j.parts,at:Date.now()};save();openProject();status('Aproveitei a transcrição desse projeto. Escolha o mesmo vídeo e toque em Analisar: ele vai direto para as ideias.','ok');return;}P=j;save();openProject();}catch(e){status('Esse arquivo não é um projeto do Leitor.','err');}};
 
 /* ===== tela ===== */
 let BUSY=false,ABORT=null,WAKE=null;
@@ -499,54 +504,60 @@ async function transcribe(){
 const lines=()=>P.parts.flatMap(p=>p.lines||[]);
 
 /* ===== etapa 2: roteiro ===== */
-const SR=obj({titulos:list(STR),capa:STR,gancho:obj({de:INT,ate:INT}),abertura:STR,cta_inicio:STR,
-  trechos:list(obj({titulo:STR,de:INT,ate:INT,nota:INT,porque:STR,narracao:STR,pergunta:STR})),cta_meio:STR,fechamento:STR});
-function scriptPrompt(min,L){
-  const n={3:4,8:7,15:11}[min],fala=Math.round(min*60*.45),pal=Math.round(min*60*.33*WPS/(n+1));
-  return `Você monta roteiros de REACT para o canal de YouTube BOMBADENOTÍCIA (vídeo horizontal, ${min} minutos). Abaixo está a transcrição de um vídeo de outra pessoa, com as linhas numeradas: número|tempo|quem|fala.
+const SR=obj({ideias:list(obj({motivo:STR,titulos:list(STR),capa:STR,gancho:obj({de:INT,ate:INT}),abertura:STR,
+  trechos:list(obj({titulo:STR,de:INT,ate:INT,nota:INT,porque:STR,narracao:STR,pergunta:STR})),fechamento:STR}))});
+const NT={55:1,90:2,120:3,170:4};
+const dn=s=>fmt(s).replace(/^0/,'');
+function scriptPrompt(sec,L){
+  const n=NT[sec],fala=Math.round(sec*.42),cada=Math.round((fala-5)/n),pal=Math.round(sec*.26*WPS/n);
+  return `Você monta roteiros de SHORTS DE REACT para o canal de YouTube BOMBADENOTÍCIA (vídeo em pé, no máximo ${sec} segundos no total). Abaixo está a transcrição de um vídeo de outra pessoa, com as linhas numeradas: número|tempo|quem|fala.
 
-ESCOLHA DOS TRECHOS
-- Escolha ${n} trechos principais e mais 3 de reserva, com as falas mais fortes: surpresa, conflito, emoção, número chocante, frase marcante.
-- Indique cada trecho pela primeira e pela última linha ("de" e "ate").
-- Cada trecho tem que CONCLUIR o pensamento de quem fala. Nunca corte no meio do raciocínio, mesmo que fique mais longo.
-- Os ${n} principais somados devem dar perto de ${fala} segundos.
-- É proibido usar linhas marcadas [PUBLICIDADE]. Não repita linhas entre os trechos.
-- Coloque na ordem do roteiro, do menos para o mais polêmico. Os 3 de reserva vão por último. "nota" de 0 a 100.
-- "gancho": a fala mais forte, até 12 segundos, para abrir o vídeo.
+Crie 3 IDEIAS de Short bem diferentes entre si, cada uma sobre UM assunto só. "motivo": em uma frase, por que essa ideia prende. A mais forte vem primeiro.
 
-NARRAÇÕES (o dono do canal vai gravar com a voz dele)
-- "abertura": reação curta ao gancho e promessa do que vem no vídeo, sem prometer o que ele não entrega.
-- "narracao": entra DEPOIS do trecho, com umas ${pal} palavras. Explique o que foi dito e por que importa para o povo, e puxe o próximo assunto.
-- "pergunta": uma pergunta direta para o dono do canal responder com a opinião dele sobre aquele trecho. Não escreva a opinião por ele.
-- "cta_inicio": pedido curto de inscrição e like ligado ao assunto. "cta_meio": pedido curto de comentário. "fechamento": resume, faz uma enquete numerada e pede inscrição.
+EM CADA IDEIA
+- "gancho": a fala mais forte, de 2 a 6 segundos, que entra direto no primeiro segundo do vídeo. Tem que dar vontade de saber o resto.
+- "abertura": UMA frase curta de reação ao gancho, até 12 palavras. Sem "olá", sem apresentar o canal, sem dizer do que é o vídeo.
+- "trechos": ${n} ${n>1?'trechos principais':'trecho principal'} e 1 de reserva no fim, do menos para o mais polêmico. Cada um com cerca de ${cada} segundos, mostrado pela primeira e pela última linha ("de" e "ate"). "nota" de 0 a 100.
+- Cada trecho tem que CONCLUIR o pensamento de quem fala. Se um raciocínio não cabe no tempo, escolha outro mais curto, não corte no meio.
+- O gancho não pode repetir linhas dos trechos, a não ser que não exista outra fala forte.
+- "narracao": entra DEPOIS do trecho, com até ${pal} palavras. Vá direto ao que importa para o povo. Nada de repetir o que a pessoa acabou de dizer.
+- "pergunta": uma pergunta direta para o dono do canal responder com a opinião dele em uma ou duas frases. Não escreva a opinião por ele.
+- "fechamento": até 15 palavras. Uma pergunta que divida opiniões e peça comentário, ligada ao gancho, para o vídeo poder recomeçar bem.
+- "titulos": 3 títulos de até 45 caracteres, sem hashtag, que o vídeo cumpre. "capa": frase de até 5 palavras para ficar escrita na tela.
+- É proibido usar linhas marcadas [PUBLICIDADE].
 - Escreva como se fala, em conversa informal de brasileiro. Frases curtas, quebrando linha nas pausas. Nada de "é importante ressaltar", "nesse sentido", "vale destacar" ou frase de efeito batida.
 - Use só o que está na transcrição. Não invente fato, número ou nome. Acusação contra alguém é sempre "segundo fulano".
-
-"titulos": 3 títulos curtos e fortes, que o vídeo cumpre. "capa": frase de até 5 palavras.
 
 TRANSCRIÇÃO
 ${L.map((l,i)=>`${i}|${fmt(l.s)}-${fmt(l.e)}|${l.w}|${l.ad?'[PUBLICIDADE] ':''}${l.x}`).join('\n')}`;
 }
+/* três ideias por vídeo: a que está aberta fica em P; as outras, guardadas em P.alts */
+const KEYS=['items','titles','cover','hook','txt','nv','ban','why'];
+const stash=()=>{if(P.alts)P.alts[P.cur]=Object.fromEntries(KEYS.map(k=>[k,P[k]]));};
+function pick(i){stash();P.cur=i;KEYS.forEach(k=>P[k]=P.alts[i][k]);}
+$('ilist').onclick=e=>{const b=e.target.closest('button');if(!b||BUSY)return;pick(+b.dataset.i);save();render();};
 let UID=0;const uid=()=>'t'+Date.now().toString(36)+(UID++);
 function textOf(a,b){return lines().filter(l=>(l.s+l.e)/2>=a&&(l.s+l.e)/2<=b).map(l=>l.x).join(' ');}
 async function makeScript(){
   const L=lines();if(!L.length)throw new AppError('Não encontrei fala nesse vídeo. Você ainda pode usar "Só cortar trechos, sem IA".');
-  const min=+$('dur').value;progress(1);
-  const r=await ask([{text:scriptPrompt(min,L)}],SR,'Etapa 2 de 2: escolhendo os trechos e montando o roteiro');
+  const sec=+$('dur').value,n=NT[sec];progress(1);
+  const r=await ask([{text:scriptPrompt(sec,L)}],SR,'Etapa 2 de 2: procurando 3 ideias de Short');
   const rng=o=>{let a=o&&o.de,b=o&&o.ate;if(!Number.isInteger(a)||!Number.isInteger(b))return null;if(a>b)[a,b]=[b,a];if(a<0||a>=L.length)return null;b=Math.min(b,L.length-1);
     while(a<=b&&L[a].ad)a++;let z=a;while(z<=b&&!L[z].ad)z++;b=z-1;return a<=b?{a,b,start:L[a].s,end:L[b].e}:null;};
-  const items=[],used=[];
-  for(const t of r.trechos||[]){const g=rng(t);if(!g||used.some(u=>g.a<=u.b&&g.b>=u.a))continue;used.push(g);
-    items.push({id:uid(),title:String(t.titulo||''),start:g.start,end:g.end,score:Math.max(0,Math.min(100,t.nota|0)),why:String(t.porque||''),narr:String(t.narracao||''),q:String(t.pergunta||''),op:'',use:true});}
-  if(!items.length)throw new AppError('A IA não achou trechos bons. Toque em "Refazer só o roteiro" para tentar de novo.');
-  const n={3:4,8:7,15:11}[min];items.forEach((x,i)=>{if(i>=n)x.use=false;});
-  const max=min*60*.55,sum=()=>items.filter(x=>x.use).reduce((s,x)=>s+x.end-x.start,0);
-  while(sum()>max&&items.filter(x=>x.use).length>2)items.filter(x=>x.use).sort((a,b)=>a.score-b.score)[0].use=false;
-  const h=rng(r.gancho);
-  P.nv={};P.dur=min;P.items=items;P.titles=(r.titulos||[]).slice(0,3);P.cover=r.capa||'';
-  P.hook=h?{id:uid(),start:h.start,end:Math.min(h.end,h.start+20),use:true}:null;
-  P.txt={abertura:r.abertura||'',cta1:r.cta_inicio||'',cta2:r.cta_meio||'',fim:r.fechamento||''};
-  save();
+  const alts=[];
+  for(const d of (r.ideias||[]).slice(0,3)){
+    const items=[],used=[];
+    for(const t of d.trechos||[]){const g=rng(t);if(!g||used.some(u=>g.a<=u.b&&g.b>=u.a))continue;used.push(g);
+      items.push({id:uid(),title:String(t.titulo||''),start:g.start,end:g.end,score:Math.max(0,Math.min(100,t.nota|0)),why:String(t.porque||''),narr:String(t.narracao||''),q:String(t.pergunta||''),op:'',use:items.length<n});}
+    if(!items.length)continue;
+    const sum=()=>items.filter(x=>x.use).reduce((s,x)=>s+x.end-x.start,0);
+    while(sum()>sec*.6&&items.filter(x=>x.use).length>1)items.filter(x=>x.use).sort((a,b)=>a.score-b.score)[0].use=false;
+    const h=rng(d.gancho),ts=(d.titulos||[]).slice(0,3).map(String);
+    alts.push({items,titles:ts,cover:String(d.capa||''),ban:String(d.capa||ts[0]||''),why:String(d.motivo||''),nv:{},
+      hook:h?{id:uid(),start:h.start,end:Math.min(h.end,h.start+8),use:true}:null,txt:{abertura:String(d.abertura||''),cta1:'',cta2:'',fim:String(d.fechamento||'')}});
+  }
+  if(!alts.length)throw new AppError('A IA não achou ideias boas. Toque em "Refazer as 3 ideias" para tentar de novo.');
+  P.alts=null;P.dur=sec;P.alts=alts;P.cur=0;KEYS.forEach(k=>P[k]=alts[0][k]);save();
 }
 async function work(fn){
   if(BUSY)return;await busy(true);
@@ -558,21 +569,21 @@ $('go').onclick=()=>work(async()=>{
   await prepare();
   if(!P||P.name!==FILE.name||P.size!==FILE.size)P=newProject(await duration());
   await transcribe();
-  if(P.items&&P.items.length&&P.items.some(x=>x.op||x.manual)){render();status('A transcrição já está pronta. Para trocar o roteiro atual, toque em "Refazer só o roteiro".','ok');return;}
-  await makeScript();render();$('out').scrollIntoView({behavior:'smooth'});status('Pronto! Agora responda as perguntas com a sua opinião.','ok');
+  if(P.items&&P.items.length&&(P.alts||[P]).some(a=>a.items.some(x=>x.op||x.manual)||Object.keys(a.nv||{}).length)){render();status('A transcrição já está pronta. Para trocar o roteiro atual, toque em "Refazer as 3 ideias".','ok');return;}
+  await makeScript();render();$('out').scrollIntoView({behavior:'smooth'});status('Pronto! Escolha uma ideia e responda as perguntas com a sua opinião.','ok');
 });
 $('manual').onclick=()=>work(async()=>{
   await prepare();if(!P||P.name!==FILE.name||P.size!==FILE.size)P=newProject(await duration());
-  if(!P.items){P.items=[];P.titles=[];P.txt={abertura:'',cta1:'',cta2:'',fim:''};P.dur=+$('dur').value;}
+  if(!P.items){P.items=[];P.titles=[];P.txt={abertura:'',cta1:'',cta2:'',fim:''};P.nv={};P.ban='';P.dur=+$('dur').value;}
   save();render();$('ms').scrollIntoView({behavior:'smooth',block:'center'});status('Coloque o início e o fim de cada trecho.','ok');
 });
 $('redo').onclick=()=>{
   const b=$('redo');
   if(!lines().length)return status('Esse projeto ainda não tem transcrição. Toque em Analisar.','err');
-  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Troca tudo. Refazer mesmo?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Refazer só o roteiro';},4000);return;}
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Troca tudo. Refazer mesmo?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Refazer as 3 ideias';},4000);return;}
   work(async()=>{await makeScript();render();status('Roteiro novo pronto.','ok');});
 };
-$('dur').onchange=()=>{if(P&&P.items&&!P.titles.length){P.dur=+$('dur').value;save();meter();}else if(P&&P.items)status('Para mudar a duração deste projeto, toque em "Refazer só o roteiro".');};
+$('dur').onchange=()=>{if(P&&P.items&&!P.titles.length){P.dur=+$('dur').value;save();meter();}else if(P&&P.items)status('Para mudar a duração deste projeto, toque em "Refazer as 3 ideias".');};
 
 /* ===== roteiro na tela ===== */
 const usedItems=()=>P.items.filter(x=>x.use);
@@ -583,18 +594,20 @@ function slots(){
   u.forEach((x,i)=>l.push({id:x.id,name:x.title||'trecho',x,txt:j(x.op,x.narr,i+1===half&&i+1<u.length?P.txt.cta2:'')}));l.push({id:'fim',name:'fechamento',txt:j(P.txt.fim)});
   l.forEach(n=>n.v=nv[n.id]&&nv[n.id].length?nv[n.id]:null);return l;
 }
+let LEN=0;
 function meter(){
   const orig=(P.hook&&P.hook.use?P.hook.end-P.hook.start:0)+usedItems().reduce((s,x)=>s+x.end-x.start,0);
   const mine=slots().reduce((s,n)=>s+(n.v?n.v.reduce((q,c)=>q+c.d,0):words(n.txt)/WPS),0);
-  const tot=orig+mine,pc=tot?Math.round(mine/tot*100):0,miss=usedItems().filter(x=>!x.op.trim()&&!(P.nv||{})[x.id]).length,alvo=P.dur*60;
-  let tip='';
-  if(tot&&pc<50)tip='Tem mais vídeo original do que você falando. Comente mais ou tire algum trecho.';
-  else if(tot<alvo*.85)tip=`Faltam uns ${fmt(alvo-tot)} para ${P.dur} minutos. Dê a sua opinião ou marque mais trechos.`;
-  else if(tot>alvo*1.15)tip=`Passou uns ${fmt(tot-alvo)} de ${P.dur} minutos.`;
-  $('meter').innerHTML=`<div><b>${fmt(tot)}</b> de ${P.dur} minutos (estimado)</div><div class="meter"><div class="y" style="width:${pc}%"></div><div class="o" style="width:${tot?100-pc:0}%"></div></div>
-  <p class="small" style="margin:0 0 10px"><b style="color:var(--or2)">Você: ${fmt(mine)} (${pc}%)</b> · Vídeo original: ${fmt(orig)}${miss?`<br>Sem a sua opinião ainda: ${miss} ${miss>1?'trechos':'trecho'}.`:''}${tip?'<br>'+tip:''}</p>`;
-  if(APP){const l=slots(),need=l.filter(n=>n.txt||n.v),ok=need.filter(n=>n.v).length;$('final').classList.remove('hide');
-    $('nvinfo').textContent=need.length?`${ok} de ${need.length} narrações com vídeo. Grave no Teleprompter e escolha todos de uma vez: eles entram na ordem do roteiro.`:'Coloque os seus vídeos entre os trechos. Eles entram na ordem do roteiro.';}
+  const tot=orig+mine,pc=tot?Math.round(mine/tot*100):0,miss=usedItems().filter(x=>!x.op.trim()&&!(P.nv||{})[x.id]).length,alvo=P.dur;
+  const need=slots().filter(n=>n.txt||n.v);let tip='',bad=false;
+  if(tot>179){tip='Passou de 3 minutos: o YouTube não aceita como Short. Tire um trecho ou encurte a narração.';bad=true;}
+  else if(alvo<60&&tot>58){tip='Chegou perto de 1 minuto. Acima disso, uma reivindicação de direito autoral bloqueia o Short.';bad=true;}
+  else if(tot>alvo*1.12)tip=`Passou ${Math.round(tot-alvo)} segundos de ${dn(alvo)}.`;
+  else if(tot&&pc<50)tip='Tem mais vídeo original do que você falando. Dê a sua opinião ou encurte o trecho.';
+  $('meter').innerHTML=`<div><b>${fmt(tot)}</b> de ${dn(P.dur)} (${need.every(n=>n.v)&&need.length?'tempo real':'estimado'})</div><div class="meter"><div class="y" style="width:${pc}%"></div><div class="o" style="width:${tot?100-pc:0}%"></div></div>
+  <p class="small" style="margin:0 0 10px"><b style="color:var(--or2)">Você: ${fmt(mine)} (${pc}%)</b> · Vídeo original: ${fmt(orig)}${miss?`<br>Sem a sua opinião ainda: ${miss} ${miss>1?'trechos':'trecho'}.`:''}${tip?`<br><span class="${bad?'err':''}">${tip}</span>`:''}</p>`;LEN=tot;
+  if(APP){const ok=need.filter(n=>n.v).length;$('final').classList.remove('hide');
+    $('nvinfo').textContent=need.length?`${ok} de ${need.length} narrações com vídeo. Grave no Teleprompter com o tablet em pé e escolha todos de uma vez: eles entram na ordem do roteiro.`:'Coloque os seus vídeos entre os trechos. Eles entram na ordem do roteiro.';}
 }
 function nvBox(id,label){
   if(!APP)return'';const v=(P.nv||{})[id];
@@ -613,6 +626,8 @@ function clip(x,num,isHook,arrows){
 }
 function render(){
   $('out').classList.remove('hide');meter();
+  $('ideas').classList.toggle('hide',!P.alts||P.alts.length<2);$('ban').value=P.ban||'';
+  if(P.alts){$('ilist').innerHTML=P.alts.map((a,i)=>{const x=i===P.cur?P:a;return`<button data-i="${i}" class="${i===P.cur?'on':''}" style="text-align:left">${i+1}. ${esc((x.titles&&x.titles[0])||x.cover||'Ideia')}</button>`;}).join('');$('iwhy').textContent=P.why||'';}
   const N=numbers(),o=$('order').value,hasTxt=P.titles.length>0||Object.values(P.txt).some(x=>x);
   $('titles').innerHTML=P.titles.length?`<div class="card"><h2>Títulos</h2>${P.titles.map(t=>`<p style="margin:6px 0">${esc(t)}</p>`).join('')}${P.cover?`<p class="small">Frase da capa: <b>${esc(P.cover)}</b></p>`:''}</div>`:'';
   let l=P.items.slice();if(o==='v')l.sort((a,b)=>a.start-b.start);if(o==='n')l.sort((a,b)=>b.score-a.score);
@@ -621,9 +636,9 @@ function render(){
   if(o==='s'){
     const half=Math.ceil(usedItems().length/2);let c=0;
     if(P.hook)h+=clip(P.hook,N[P.hook.id],true);
-    h+=box('abertura','Abertura')+box('cta1','Pedido de inscrição')+(APP?`<div class="card">${nvBox('abertura','Seu vídeo da abertura')}</div>`:'');
-    l.forEach(x=>{h+=clip(x,N[x.id],false,true);if(x.use&&++c===half&&c<usedItems().length)h+=box('cta2','Pedido de comentário (meio)');});
-    h+=box('fim','Fechamento')+(APP?`<div class="card">${nvBox('fim','Seu vídeo do fechamento')}</div>`:'');
+    h+=box('abertura','Sua reação ao gancho')+(APP?`<div class="card">${nvBox('abertura','Seu vídeo da abertura')}</div>`:'');
+    l.forEach(x=>{h+=clip(x,N[x.id],false,true);});
+    h+=box('fim','Pergunta final')+(APP?`<div class="card">${nvBox('fim','Seu vídeo do fechamento')}</div>`:'');
   }else h=l.map(x=>clip(x,N[x.id],false,false)).join('');
   $('items').innerHTML=h||'<p class="small">Nenhum trecho ainda.</p>';
   const L=lines();
@@ -731,7 +746,7 @@ window.narracoes=l=>{ // chamado pelo aplicativo: [{u,n,d}]
   save();render();const left=t.filter(n=>!P.nv[n.id]).length;
   say(`${used} ${used>1?'narrações receberam vídeo':'narração recebeu vídeo'}.`+(left?` Ainda ${left>1?'faltam '+left:'falta 1'}.`:'')+(l.length>t.length?' Sobraram vídeos sem lugar.':'')+' Confira a ordem no roteiro.','info');
 };
-let SURE=0;
+let SURE=0;const need3=()=>LEN>179;
 $('mount').onclick=()=>{
   if(BUSY||!P)return;const h=P.hook&&P.hook.use?P.hook:null,l=slots(),pc=[],clip=x=>pc.push({a:Math.round(x.start*1000),b:Math.round(Math.min(P.total,x.end+.3)*1000)}),me=n=>n.v&&n.v.forEach(c=>pc.push({u:c.u}));
   if(h)clip(h);l.forEach(n=>{if(n.x)clip(n.x);me(n);});
@@ -739,15 +754,18 @@ $('mount').onclick=()=>{
   if(pc.some(c=>!c.u)&&(!FILE||!APP.temVideo(FILE.size)))return say('Escolha o vídeo original primeiro, lá em cima.','err');
   const miss=l.filter(n=>n.txt&&!n.v);
   if(miss.length&&Date.now()-SURE>8000){SURE=Date.now();return say(`Sem vídeo: ${miss.slice(0,3).map(n=>n.name).join(', ')}${miss.length>3?` e mais ${miss.length-3}`:''}. Para montar assim mesmo, toque de novo em Montar.`,'err');}
-  SURE=0;const nm=clean(P.name)+'_react_completo.mp4';
+  if(need3()&&Date.now()-SURE>8000){SURE=Date.now();return say('O Short ficou com mais de 3 minutos e vai virar vídeo comum. Para montar assim mesmo, toque de novo em Montar.','err');}
+  SURE=0;const nm=clean((P.titles[0]||P.name)+'').slice(0,34)+'_short.mp4';
   work(async()=>{
     try{
-      say('Preparando a montagem...');APP.montar(JSON.stringify(pc),+$('qual').value,nm);
-      for(;;){if(ABORT.signal.aborted){APP.cancelarMontagem();throw new DOMException('','AbortError');}const q=APP.montagem();if(q<0)throw appErr();if(q>=100)break;say(`Montando o vídeo completo: ${q}%. Deixe o app aberto.`);await new Promise(r=>setTimeout(r,500));}
-      say('Vídeo completo salvo na pasta '+pasta()+'.','ok');status('');
+      say('Preparando a montagem...');APP.montar(JSON.stringify(pc),+$('qual').value,nm,(P.ban||'').trim(),$('enq').value);
+      for(;;){if(ABORT.signal.aborted){APP.cancelarMontagem();throw new DOMException('','AbortError');}const q=APP.montagem();if(q<0)throw appErr();if(q>=100)break;say(`Montando o Short: ${q}%. Deixe o app aberto.`);await new Promise(r=>setTimeout(r,500));}
+      say('Short salvo na pasta '+pasta()+'.','ok');status('');
     }catch(e){say(e.name==='AbortError'?'Montagem cancelada.':'Não montou: '+e.message,'err');throw e;}
   });
 };
+$('ban').oninput=()=>{if(!P)return;P.ban=$('ban').value;clearTimeout(saveT);saveT=setTimeout(save,500);};
+$('enq').value=get('lvr_e')||'inteiro';$('enq').onchange=()=>put('lvr_e',$('enq').value);
 $('qual').value=get('lvr_q')||'1080';$('qual').onchange=()=>put('lvr_q',$('qual').value);
 
 listProjs();if(!$('key').value)$('cfg').open=true;
