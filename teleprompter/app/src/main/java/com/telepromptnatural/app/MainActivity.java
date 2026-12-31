@@ -2,9 +2,11 @@ package com.telepromptnatural.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ContentResolver;
+import android.content.ClipData;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +22,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -152,26 +155,41 @@ public class MainActivity extends Activity {
             return false;
         }
 
-        @JavascriptInterface
-        public synchronized boolean comecar(String nome, String tipo) {
-            cancelar();
+        private Uri pronto;
+        private String tipoPronto = "";
+        private String erro = "";
+        private String onde = "";
+
+        private boolean abrirSaida(Uri colecao, String pasta, String nome, String tipo) {
             try {
-                boolean video = tipo.startsWith("video/");
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, nome);
                 v.put(MediaStore.MediaColumns.MIME_TYPE, tipo);
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                        (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_MUSIC) + "/Teleprompter Natural");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, pasta + "/Teleprompter Natural");
                 v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                ContentResolver cr = getContentResolver();
-                uri = cr.insert(video ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                        : MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
-                saida = uri == null ? null : cr.openOutputStream(uri);
-                return saida != null;
+                uri = getContentResolver().insert(colecao, v);
+                saida = uri == null ? null : getContentResolver().openOutputStream(uri);
+                if (saida == null) throw new IOException("o Android não criou o arquivo");
+                onde = pasta + " > Teleprompter Natural > " + nome;
+                tipoPronto = tipo;
+                return true;
             } catch (Exception e) {
+                erro = String.valueOf(e.getMessage());
                 cancelar();
                 return false;
             }
+        }
+
+        /** Tenta a galeria; se o aparelho recusar, usa a pasta Downloads. */
+        @JavascriptInterface
+        public synchronized boolean comecar(String nome, String tipo) {
+            cancelar();
+            erro = "";
+            boolean video = tipo.startsWith("video/");
+            String vol = MediaStore.VOLUME_EXTERNAL_PRIMARY;
+            return abrirSaida(video ? MediaStore.Video.Media.getContentUri(vol) : MediaStore.Audio.Media.getContentUri(vol),
+                    video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_MUSIC, nome, tipo)
+                    || abrirSaida(MediaStore.Downloads.getContentUri(vol), Environment.DIRECTORY_DOWNLOADS, nome, tipo);
         }
 
         @JavascriptInterface
@@ -180,25 +198,68 @@ public class MainActivity extends Activity {
                 saida.write(Base64.decode(b64, Base64.DEFAULT));
                 return true;
             } catch (Exception e) {
+                erro = String.valueOf(e.getMessage());
+                cancelar();
+                return false;
+            }
+        }
+
+        /** Fecha o arquivo e confere se ele ficou com o tamanho certo. */
+        @JavascriptInterface
+        public synchronized boolean terminar(double tamanho) {
+            try {
+                saida.close();
+                saida = null;
+                try (AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                    if (f == null || f.getLength() != (long) tamanho) throw new IOException("o arquivo ficou incompleto. Veja se tem espaço livre no aparelho");
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(uri, v, null, null);
+                pronto = uri;
+                uri = null;
+                return true;
+            } catch (Exception e) {
+                erro = String.valueOf(e.getMessage());
                 cancelar();
                 return false;
             }
         }
 
         @JavascriptInterface
-        public synchronized boolean terminar() {
-            try {
-                saida.close();
-                saida = null;
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                getContentResolver().update(uri, v, null, null);
-                uri = null;
-                return true;
-            } catch (Exception e) {
-                cancelar();
-                return false;
-            }
+        public synchronized String erro() {
+            return erro;
+        }
+
+        @JavascriptInterface
+        public synchronized String onde() {
+            return onde;
+        }
+
+        /** Manda o último arquivo salvo para outro app, como o CapCut. */
+        @JavascriptInterface
+        public synchronized void compartilhar() {
+            if (pronto == null) return;
+            Intent i = new Intent(Intent.ACTION_SEND).setType(tipoPronto).putExtra(Intent.EXTRA_STREAM, pronto);
+            i.setClipData(ClipData.newRawUri("", pronto));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            lancar(Intent.createChooser(i, "Enviar para"));
+        }
+
+        @JavascriptInterface
+        public synchronized void abrir() {
+            if (pronto == null) return;
+            lancar(new Intent(Intent.ACTION_VIEW).setDataAndType(pronto, tipoPronto).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        }
+
+        private void lancar(Intent i) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(i);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Nenhum app abriu este arquivo.", Toast.LENGTH_LONG).show();
+                }
+            });
         }
 
         @JavascriptInterface
@@ -207,7 +268,10 @@ public class MainActivity extends Activity {
                 if (saida != null) saida.close();
             } catch (IOException ignored) {
             }
-            if (uri != null) getContentResolver().delete(uri, null, null);
+            try {
+                if (uri != null) getContentResolver().delete(uri, null, null);
+            } catch (Exception ignored) {
+            }
             saida = null;
             uri = null;
         }

@@ -85,14 +85,14 @@ audio{width:100%;margin-top:10px}
     <h2>Para não parecer que está lendo</h2>
     <p style="margin:0">Leia a frase com os olhos, respire e só depois fale. Fale como se contasse para um amigo. Se trocar uma palavra, siga em frente: isso deixa mais natural. Se travar, toque em <b>Errei</b> e repita só aquela frase. No vídeo, olhe para a câmera na hora de falar, não para a letra.</p>
   </div>
-  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.5</p>
+  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.6</p>
 </div>
 
 <div id="stage" class="hide">
   <div id="top"><span class="dot" id="dot"></span><span id="clock">00:00</span><div id="lvl"><i></i></div><span id="pos"></span></div>
   <div id="view"><div id="now"></div><div id="next"></div><div id="roll" class="hide"></div><video id="face" class="hide" playsinline muted></video><div id="count" class="hide"></div></div>
   <div id="warn" class="hide" role="status">Não estou ouvindo sua voz</div>
-  <div id="rev" class="hide"><video id="rv" playsinline controls></video><p class="small" style="margin:10px 0">Toque em Ouvir para conferir. Se não gostou, regrave a partir daquela frase.</p><div id="rl"></div><div class="row" style="margin-top:12px"><button id="rall">Ouvir tudo</button><button id="rgo" class="main">Continuar</button><button id="rend">Terminar aqui</button><button id="rout">Sair sem guardar</button></div></div>
+  <div id="rev" class="hide"><video id="rv" playsinline controls controlsList="nodownload"></video><p class="small" style="margin:10px 0">Toque em Ouvir para conferir. Se não gostou, regrave a partir daquela frase.</p><div id="rl"></div><div class="row" style="margin-top:12px"><button id="rall">Ouvir tudo</button><button id="rgo" class="main">Continuar</button><button id="rend">Terminar aqui</button><button id="rout">Sair sem guardar</button></div></div>
   <div id="ctl"><button id="cancel">Sair</button><button id="again">Errei, repetir</button><button id="check">Parar e conferir</button><button id="stop" class="main">Terminar</button></div>
 </div>
 
@@ -142,8 +142,9 @@ function draw(){
   $('blocks').innerHTML=B.map((b,i)=>`<div class="blk"><b>Bloco ${i+1}</b> <span class="small">${b.out?'gravado':'uns '+fmt(b.p.flat().length/2.5)}</span>
   <p>${b.p.map((p,j)=>p.map((w,k)=>`<span class="w ${w.k?'k':''}" data-w="${i},${j},${k}">${esc(w.t)}</span>`).join(' ')).join('<span class="br">/</span>')}</p>
   ${b.out&&b.gaps&&b.gaps.length?`<p class="small" style="margin:0 0 6px">Tem ${b.gaps.length>1?b.gaps.length+' vazios':'1 vazio'} sem voz. Toque para ver:</p><div class="row" style="margin-bottom:10px">${b.gaps.map((g,k)=>`<button data-gap="${i},${k}">${fmt(g[0])} (${Math.round(g[1]-g[0])} s)</button>`).join('')}<button class="main" data-nog="${i}">Tirar os vazios</button></div>`:''}${b.old?`<div class="row" style="margin-bottom:10px"><button data-und="${i}">Desfazer: voltar os vazios</button></div>`:''}
-  <div class="row"><button class="${b.out?'':'main'}" data-rec="${i}">${b.out?'Gravar de novo':'Gravar'}</button>${b.out?`<button data-dl="${i}">Baixar</button>`:''}<button data-tr="${i}">Treinar sem gravar</button></div>
-  ${b.urls.map((u,k)=>/video/.test(b.out[k].type)?`<video controls playsinline preload="metadata" src="${u}"></video>`:`<audio controls src="${u}"></audio>`).join('')}</div>`).join('');
+  <div class="row"><button class="${b.out?'':'main'}" data-rec="${i}">${b.out?'Gravar de novo':'Gravar'}</button>${b.out?`<button class="main" data-dl="${i}">${APP?isV(b)?'Salvar na Galeria':'Salvar áudio':'Baixar'}</button>`:''}<button data-tr="${i}">Treinar sem gravar</button></div>
+  <p class="small" data-note="${i}" role="status"></p>
+  ${b.urls.map((u,k)=>/video/.test(b.out[k].type)?`<video controls controlsList="nodownload" playsinline preload="metadata" src="${u}"></video>`:`<audio controls controlsList="nodownload" src="${u}"></audio>`).join('')}</div>`).join('');
   $('all').disabled=$('one').disabled=!B.some(b=>b.out);
 }
 $('blocks').onclick=e=>{
@@ -152,19 +153,33 @@ $('blocks').onclick=e=>{
   if(d.gap){const[i,k]=d.gap.split(',').map(Number),v=e.target.closest('.blk').querySelector('video');v.currentTime=Math.max(0,B[i].gaps[k][0]-1);v.play();v.scrollIntoView({block:'center'});}
   if(d.nog&&!busy){busy=true;const i=+d.nog;$('dl').className='small';noGaps(i).then(ok=>{busy=false;draw();$('dl').textContent=ok?`Vazios tirados do bloco ${i+1}. Confira o vídeo.`:'Não deu para tirar esses vazios sem perder fala. Corte no CapCut.';}).catch(()=>{busy=false;$('dl').textContent='Não deu para tirar os vazios. O vídeo continua como estava.';});}
   if(d.und&&!busy){const b=B[d.und];Object.assign(b,b.old,{old:null});state();db('readwrite',o=>o.put(b.out,b.id));draw();}
-  if(d.rec)start(+d.rec,true);if(d.tr)start(+d.tr,false);if(d.dl){const i=+d.dl;guard(async()=>{await saveB(i);$('dl').textContent=DONE(isV(B[i]))||'Baixado.';})();}
+  if(d.rec)start(+d.rec,true);if(d.tr)start(+d.tr,false);if(d.dl)saveBlock(+d.dl);
+  if(d.share&&APP)APP.compartilhar();if(d.view&&APP)APP.abrir();
 };
 const isV=b=>!!b.out&&/video/.test(b.out[0].type),ext=x=>/webm/.test(x.type)?'webm':/mp4/.test(x.type)?'mp4':'wav';
 const name=(i,k)=>`${pad(i+1)}${B[i].out.length>1?'abcdefghijklmnopqrstuvwxyz'[k]||k:''}_${isV(B[i])?'video':'narracao'}.${ext(B[i].out[k])}`;
 const APP=window.App||null; // só existe no aplicativo instalado
-async function save(b,n){
-  if(APP){let ok=APP.comecar(n,b.type);for(let i=0;ok&&i<b.size;i+=1500000){const u=await new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>j(f.error);f.readAsDataURL(b.slice(i,i+1500000));});ok=APP.pedaco(u.slice(u.indexOf(',')+1));}
-    if(!ok||!APP.terminar())throw new Error('salvar');return;}
+const mb=n=>(n/1048576).toFixed(1).replace('.',',')+' MB';
+async function save(b,n,tick){
+  if(APP){
+    let ok=APP.comecar(n,b.type);
+    for(let i=0;ok&&i<b.size;i+=1500000){const u=await new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>j(new Error('o app não conseguiu ler a gravação guardada. Grave este bloco de novo.'));f.readAsDataURL(b.slice(i,i+1500000));});ok=APP.pedaco(u.slice(u.indexOf(',')+1));if(tick)tick(Math.min(1,(i+1500000)/b.size));}
+    if(!ok||!APP.terminar(b.size))throw new Error(APP.erro()||'motivo desconhecido');
+    return APP.onde();
+  }
   const a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000);}
 const wait=t=>new Promise(r=>setTimeout(r,t));
+const note=(i,h,bad)=>{const e=document.querySelector(`[data-note="${i}"]`);if(e){e.className='small'+(bad?' err':'');e.innerHTML=h;}};
+async function saveBlock(i){
+  if(busy)return;busy=true;const o=B[i].out;
+  try{let at='';for(let k=0;k<o.length;k++){if(k&&!APP)await wait(1300);note(i,'Salvando...');at=await save(o[k],name(i,k),p=>note(i,`Salvando: ${Math.round(p*100)}%. Não feche o app.`));}
+    note(i,APP?`<b class="ok">Salvo (${mb(o.reduce((n,x)=>n+x.size,0))}).</b> Está em ${esc(at)}<br><span class="row" style="margin-top:8px"><button data-view="1">Abrir</button><button data-share="1">Enviar para outro app</button></span>`:'Baixado.');
+  }catch(e){note(i,'Não salvou: '+esc(e.message||e),true);}
+  busy=false;
+}
 async function saveB(i){for(let k=0;k<B[i].out.length;k++){if(k&&!APP)await wait(1300);await save(B[i].out[k],name(i,k));}}
-const DONE=v=>APP?`Salvo na ${v?'Galeria, na pasta Filmes':'pasta Música'} > Teleprompter Natural.`:'';
-const guard=f=>async()=>{$('dl').className='small';$('dl').textContent='Salvando...';try{await f();}catch(e){$('dl').className='small err';$('dl').textContent='Não consegui salvar. Veja se tem espaço livre no aparelho e tente de novo.';}};
+const DONE=()=>APP?`Salvo em ${APP.onde()}.`:'';
+const guard=f=>async()=>{$('dl').className='small';$('dl').textContent='Salvando...';try{await f();}catch(e){$('dl').className='small err';$('dl').textContent='Não salvou: '+(e.message||e);}};
 const miss=()=>{const f=B.filter(b=>!b.out).length;return f?` ${f>1?`Faltam ${f} blocos`:'Falta 1 bloco'} para gravar.`:'';};
 $('all').onclick=guard(async()=>{let n=0;for(let i=0;i<B.length;i++)if(B[i].out){if(n++&&!APP)await wait(1300);await saveB(i);}$('dl').textContent=(APP?'Salvos na pasta Teleprompter Natural: vídeos em Filmes, áudios em Música.':'Baixados. Se faltar algum, permita vários downloads quando o Chrome perguntar.')+miss();});
 $('one').onclick=guard(async()=>{
@@ -510,6 +525,7 @@ window.voltar=()=>{if(!S)return false;if(!S.end)leave(S);return true;};
 /* ajustes guardados */
 ['mode','size','gap','speed','cam','prev','pace'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
 function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';const q=+$('pace').value;$('pacev').textContent=q===100?'no meu ritmo':q>100?'mais cedo':'mais tarde';}gapv();
+if(APP){$('all').textContent='Salvar todos separados';$('one').textContent='Salvar tudo em um arquivo só';}
 (async()=>{$('txt').value=get('tpn_t')||'';await dbReady;try{B=JSON.parse(get('tpn_b')||'[]');}catch(e){B=[];}for(const b of B){const x=await db('readonly',o=>o.get(b.id));b.out=x?Array.isArray(x)?x:[x]:null;}draw();})();
 </script>
 </body>
