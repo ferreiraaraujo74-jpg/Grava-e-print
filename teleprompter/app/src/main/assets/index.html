@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teleprompter Natural</title>
+<style>
+:root{--bg:#0d0d0d;--card:#1a1a1a;--line:#333;--txt:#f2f2f2;--mut:#ababab;--or:#ff7a00;--or2:#ffb066;--ok:#3ecf6e;--err:#ff7070}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,Roboto,sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:16px 16px 60px}
+h1{font-size:23px;margin:4px 0 14px}h1 span{color:var(--or)}h2{font-size:18px;margin:0 0 10px;color:var(--or2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:14px;color:var(--mut);margin:12px 0 4px}
+textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#111;color:var(--txt);font:inherit}
+textarea{min-height:200px;resize:vertical}
+input[type=range]{width:100%;accent-color:var(--or);height:32px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{border:0;border-radius:10px;padding:11px 14px;min-height:46px;font:600 15px system-ui,Roboto,sans-serif;background:#2c2c2c;color:var(--txt);cursor:pointer}
+button.main{background:var(--or);color:#111}button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--or2);outline-offset:2px}
+.small{font-size:14px;color:var(--mut)}.err{color:var(--err)}.ok{color:var(--ok)}.hide{display:none!important}
+.chk{display:flex;gap:10px;align-items:center;color:var(--txt);font-size:16px}.chk input{width:22px;height:22px;accent-color:var(--or)}
+.blk{border-top:1px solid var(--line);padding:14px 0}.blk:first-child{border-top:0;padding-top:0}
+.blk p{margin:6px 0 10px;line-height:1.9;overflow-wrap:anywhere}
+.w{cursor:pointer;padding:3px 1px;border-radius:4px}.w.k{color:var(--or2);font-weight:800}
+.br{color:#777;margin:0 4px}
+audio{width:100%;margin-top:10px}
+#stage{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;padding:14px 16px 18px}
+#top{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--mut)}
+#lvl{flex:1;height:8px;background:#222;border-radius:4px;overflow:hidden}#lvl i{display:block;height:100%;width:0;background:var(--ok)}
+.dot{width:12px;height:12px;border-radius:50%;background:#555}.dot.on{background:#ff3b3b}
+#view{flex:1;overflow:hidden;position:relative;text-align:center;cursor:pointer}
+#now{max-width:15em;margin:3vh auto 0;font-weight:700;line-height:1.3;text-wrap:balance}
+#now .w{padding:0;cursor:inherit;transition:opacity .5s}
+#now.fade .w:not(.k){opacity:.13}#now.keys .w:not(.k){opacity:0}
+#next{max-width:22em;margin:5vh auto 0;color:#8a8a8a;font-size:20px}
+#roll{max-width:15em;margin:0 auto;font-weight:700;line-height:1.45;will-change:transform}#roll div{margin-bottom:.7em}
+#count{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:var(--or);background:#000}
+#face{position:absolute;bottom:0;left:50%;transform:translateX(-50%) scaleX(-1);max-width:70%;max-height:34%;border-radius:12px;background:#111}#face.back{transform:translateX(-50%)}
+.blk video{width:100%;max-height:50vh;background:#000;border-radius:10px;margin-top:10px}
+#ctl{display:flex;gap:10px;margin-top:12px}#ctl button{flex:1;min-height:58px;font-size:16px}
+</style>
+</head>
+<body>
+<div class="wrap" id="home">
+  <h1>Teleprompter <span>Natural</span></h1>
+  <div class="card">
+    <label for="cam" style="margin-top:0">O que gravar</label>
+    <select id="cam"><option value="no">Só a voz</option><option value="user">Vídeo e voz, câmera da frente</option><option value="environment">Vídeo e voz, câmera de trás</option></select>
+    <label for="txt">Seu texto</label>
+    <textarea id="txt" placeholder="Cole aqui a narração. Deixe uma linha em branco para separar os blocos. Se colar o roteiro do Leitor de Vídeo React, ele pega só as [narrações]."></textarea>
+    <div class="row" style="margin-top:10px"><button class="main" id="mount">Preparar para gravar</button></div>
+    <p id="msg" class="small" role="status"></p>
+  </div>
+  <div class="card hide" id="bl">
+    <h2>Gravar por blocos</h2>
+    <p class="small">Toque numa palavra para dar força nela. As palavras em laranja são as que ficam na tela.</p>
+    <div id="blocks"></div>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:14px"><button id="all">Baixar todos separados</button><button id="one">Baixar tudo em um arquivo só</button></div>
+    <p id="dl" class="small" role="status"></p>
+  </div>
+  <div class="card">
+    <h2>Ajustes</h2>
+    <label for="mode" style="margin-top:0">Como o texto aparece</label>
+    <select id="mode"><option value="fade">Frase por frase, some quando começo a falar</option><option value="keys">Só as palavras principais, para falar do meu jeito</option><option value="full">Frase por frase, texto inteiro</option><option value="roll">Texto rolando, para quando eu fico calado</option></select>
+    <label for="size">Tamanho da letra</label><input id="size" type="range" min="26" max="72" value="44">
+    <label for="gap">Tempo de silêncio para passar de frase: <span id="gapv"></span></label><input id="gap" type="range" min="3" max="15" value="6">
+    <label for="speed">Velocidade do texto rolando</label><input id="speed" type="range" min="80" max="220" value="140">
+    <label class="chk"><input id="prev" type="checkbox" checked> Mostrar minha imagem enquanto gravo</label>
+    <label class="chk"><input id="tight" type="checkbox" checked> Encurtar silêncios longos (só na gravação de voz)</label>
+  </div>
+  <div class="card">
+    <h2>Para não parecer que está lendo</h2>
+    <p style="margin:0">Leia a frase com os olhos, respire e só depois fale. Fale como se contasse para um amigo. Se trocar uma palavra, siga em frente: isso deixa mais natural. Se travar, toque em <b>Errei</b> e repita só aquela frase. No vídeo, olhe para a câmera na hora de falar, não para a letra.</p>
+  </div>
+  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.2</p>
+</div>
+
+<div id="stage" class="hide">
+  <div id="top"><span class="dot" id="dot"></span><span id="clock">00:00</span><div id="lvl"><i></i></div><span id="pos"></span></div>
+  <div id="view"><div id="now"></div><div id="next"></div><div id="roll" class="hide"></div><video id="face" class="hide" playsinline muted></video><div id="count" class="hide"></div></div>
+  <div id="ctl"><button id="cancel">Sair</button><button id="again">Errei, repetir</button><button id="stop" class="main">Terminar</button></div>
+</div>
+
+<script>
+'use strict';
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad=n=>String(n).padStart(2,'0'),fmt=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
+function put(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}function get(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+let DB=null;
+const dbReady=new Promise(r=>{try{const q=indexedDB.open('tpn',1);q.onupgradeneeded=()=>q.result.createObjectStore('a');q.onsuccess=()=>{DB=q.result;r();};q.onerror=()=>r();}catch(e){r();}});
+const db=(m,f)=>new Promise(r=>{if(!DB)return r(null);try{const t=DB.transaction('a',m),q=f(t.objectStore('a'));t.oncomplete=()=>r(q.result);t.onerror=t.onabort=()=>r(null);}catch(e){r(null);}});
+
+/* texto -> blocos -> frases curtas */
+let B=[];
+const STOP=new Set('para porque quando como esse essa isso este esta aquele aquela você voce vocês eles elas dele dela mais menos muito muita também ainda agora então sobre entre depois antes todo toda todos todas estão está foram fazer pode tinha seria mesmo outro outra gente nosso nossa minha'.split(' '));
+function phrases(t){
+  const out=[];
+  t.split(/\n+/).forEach(l=>(l.match(/[^.!?…;:]+[.!?…;:]*["”)]*\s*/g)||[]).forEach(s=>{
+    let cur=[];s.split(/(?<=,)\s+/).forEach(c=>{const w=c.trim().split(/\s+/).filter(Boolean);if(cur.length&&cur.length+w.length>10){out.push(cur);cur=[];}cur.push(...w);});
+    while(cur.length>13){let k=Math.ceil(cur.length/Math.ceil(cur.length/10));for(let i=k;i>k-4&&i>3;i--)if(/^(que|e|mas|porque|para|pra|quando|se|com|de|do|da|em|no|na|ou|como)$/i.test(cur[i])){k=i;break;}out.push(cur.splice(0,k));}
+    if(cur.length)out.push(cur);
+  }));
+  // número com ponto (1.500) volta a ficar junto; pedaço de uma palavra gruda no vizinho
+  const r=[];out.forEach(w=>{const p=r[r.length-1];if(p&&/\d[.,:]$/.test(p[p.length-1])&&/^\d/.test(w[0])){p[p.length-1]+=w[0];p.push(...w.slice(1));}else r.push(w);});
+  return r.map(w=>{const v=w.map(x=>{const s=/^\*.+\*\W*$/.test(x),c=x.replace(/\*/g,'');return{t:c,k:s};});
+    if(!v.some(x=>x.k)){const sc=(x,i)=>{const c=x.t.replace(/[^\p{L}\p{N}]/gu,'');return/\d/.test(c)?99:STOP.has(c.toLowerCase())||c.length<4?0:c.length+(i&&/^\p{Lu}/u.test(c)?6:0);};
+      v.map((x,i)=>[sc(x,i),i]).filter(x=>x[0]).sort((a,b)=>b[0]-a[0]).slice(0,v.length>7?3:2).forEach(x=>v[x[1]].k=true);if(!v.some(x=>x.k))v[v.length-1].k=true;}
+    return v;});
+}
+function parse(t){
+  t=t.replace(/\r/g,'').trim();let l;
+  const br=[...t.matchAll(/\[([^\]]+)\]/g)].map(m=>m[1].trim()).filter(Boolean);
+  if(br.length&&/^\s*Fala\s*\d+/im.test(t)||(br.length&&br.join('').length>t.length*.6))l=br;else l=t.split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);
+  return l.map(x=>({t:x,p:phrases(x)})).filter(b=>b.p.length);
+}
+const state=()=>put('tpn_b',JSON.stringify(B.map(b=>({t:b.t,p:b.p,id:b.id}))));
+$('mount').onclick=async()=>{
+  if(busy)return;const t=$('txt').value;put('tpn_t',t);const old=B,n=parse(t);
+  if(!n.length){$('msg').className='small err';$('msg').textContent='Cole um texto primeiro.';return;}
+  B=n.map((b,i)=>{const j=old.findIndex(o=>o&&o.t===b.t);if(j>=0){const o=old[j];old[j]=null;return o;}return{...b,id:Date.now()+'_'+i};});
+  old.filter(Boolean).forEach(o=>db('readwrite',s=>s.delete(o.id)));
+  state();$('msg').textContent='';draw();$('bl').scrollIntoView({behavior:'smooth'});
+};
+function draw(){
+  $('bl').classList.toggle('hide',!B.length);
+  B.forEach(b=>{(b.urls||[]).forEach(u=>URL.revokeObjectURL(u));b.urls=(b.out||[]).map(x=>URL.createObjectURL(x));});
+  $('blocks').innerHTML=B.map((b,i)=>`<div class="blk"><b>Bloco ${i+1}</b> <span class="small">${b.out?'gravado':'uns '+fmt(b.p.flat().length/2.5)}</span>
+  <p>${b.p.map((p,j)=>p.map((w,k)=>`<span class="w ${w.k?'k':''}" data-w="${i},${j},${k}">${esc(w.t)}</span>`).join(' ')).join('<span class="br">/</span>')}</p>
+  <div class="row"><button class="${b.out?'':'main'}" data-rec="${i}">${b.out?'Gravar de novo':'Gravar'}</button>${b.out?`<button data-dl="${i}">Baixar</button>`:''}<button data-tr="${i}">Treinar sem gravar</button></div>
+  ${b.urls.map((u,k)=>/video/.test(b.out[k].type)?`<video controls playsinline preload="metadata" src="${u}"></video>`:`<audio controls src="${u}"></audio>`).join('')}</div>`).join('');
+  $('all').disabled=$('one').disabled=!B.some(b=>b.out);
+}
+$('blocks').onclick=e=>{
+  const d=e.target.dataset;
+  if(d.w){const[i,j,k]=d.w.split(',').map(Number),w=B[i].p[j][k];w.k=!w.k;e.target.classList.toggle('k',w.k);state();}
+  if(d.rec)start(+d.rec,true);if(d.tr)start(+d.tr,false);if(d.dl){const i=+d.dl;guard(async()=>{await saveB(i);$('dl').textContent=DONE(isV(B[i]))||'Baixado.';})();}
+};
+const isV=b=>!!b.out&&/video/.test(b.out[0].type),ext=x=>/webm/.test(x.type)?'webm':/mp4/.test(x.type)?'mp4':'wav';
+const name=(i,k)=>`${pad(i+1)}${B[i].out.length>1?'abcdefghijklmnopqrstuvwxyz'[k]||k:''}_${isV(B[i])?'video':'narracao'}.${ext(B[i].out[k])}`;
+const APP=window.App||null; // só existe no aplicativo instalado
+async function save(b,n){
+  if(APP){let ok=APP.comecar(n,b.type);for(let i=0;ok&&i<b.size;i+=1500000){const u=await new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>j(f.error);f.readAsDataURL(b.slice(i,i+1500000));});ok=APP.pedaco(u.slice(u.indexOf(',')+1));}
+    if(!ok||!APP.terminar())throw new Error('salvar');return;}
+  const a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000);}
+const wait=t=>new Promise(r=>setTimeout(r,t));
+async function saveB(i){for(let k=0;k<B[i].out.length;k++){if(k&&!APP)await wait(1300);await save(B[i].out[k],name(i,k));}}
+const DONE=v=>APP?`Salvo na ${v?'Galeria, na pasta Filmes':'pasta Música'} > Teleprompter Natural.`:'';
+const guard=f=>async()=>{$('dl').className='small';$('dl').textContent='Salvando...';try{await f();}catch(e){$('dl').className='small err';$('dl').textContent='Não consegui salvar. Veja se tem espaço livre no aparelho e tente de novo.';}};
+const miss=()=>{const f=B.filter(b=>!b.out).length;return f?` ${f>1?`Faltam ${f} blocos`:'Falta 1 bloco'} para gravar.`:'';};
+$('all').onclick=guard(async()=>{let n=0;for(let i=0;i<B.length;i++)if(B[i].out){if(n++&&!APP)await wait(1300);await saveB(i);}$('dl').textContent=(APP?'Salvos na pasta Teleprompter Natural: vídeos em Filmes, áudios em Música.':'Baixados. Se faltar algum, permita vários downloads quando o Chrome perguntar.')+miss();});
+$('one').onclick=guard(async()=>{
+  const g=B.filter(b=>b.out),v=g.filter(isV).length;
+  if(v&&v<g.length){$('dl').textContent='Tem bloco só de voz e bloco de vídeo. Use "Baixar todos separados".';return;}
+  if(!v){const l=[];for(const b of g)l.push(new Int16Array((await b.out[0].arrayBuffer()).slice(44)),new Int16Array(SR*.5));await save(wav(l),'narracao_completa.wav');$('dl').textContent=(DONE(0)||'Áudio baixado.')+miss();return;}
+  let r=null;try{const src=[];for(const b of g)for(const f of b.out)src.push({file:f,m:await openMp4(f),b:Infinity});r=joinMp4(src);}catch(e){}
+  if(r){await save(r,'video_completo.mp4');$('dl').textContent=(DONE(1)||'Vídeo baixado.')+miss();}else $('dl').textContent='Não deu para juntar essas gravações. Use "Baixar todos separados" e junte no CapCut.';
+});
+
+/* áudio */
+const SR=48000;
+function wav(l){let n=0;l.forEach(x=>n+=x.length);const b=new ArrayBuffer(44+n*2),d=new DataView(b),s=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));
+  s(0,'RIFF');d.setUint32(4,36+n*2,true);s(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,SR,true);d.setUint32(28,SR*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);s(36,'data');d.setUint32(40,n*2,true);
+  const o=new Int16Array(b,44);let p=0;l.forEach(x=>{o.set(x,p);p+=x.length;});return new Blob([b],{type:'audio/wav'});}
+async function finish(blob,cuts,thr){
+  const x=await new OfflineAudioContext(1,SR,SR).decodeAudioData(await blob.arrayBuffer()),ch=x.getChannelData(0);
+  const H=480,n=Math.floor(ch.length/H),e=new Float32Array(n);for(let i=0;i<n;i++){let s=0;for(let j=0;j<H;j++)s+=ch[i*H+j]**2;e[i]=Math.sqrt(s/H);}
+  // tira as frases erradas, cortando no ponto mais silencioso por perto
+  const keep=new Uint8Array(n).fill(1),quiet=t=>{const c=Math.round(t*100);let b=Math.min(Math.max(c,0),n);for(let i=Math.max(0,c-25);i<Math.min(n,c+25);i++)if(b>=n||e[i]<e[b])b=i;return b;};
+  cuts.forEach(([a,b])=>keep.fill(0,quiet(a),quiet(b)));
+  const idx=[];for(let i=0;i<n;i++)if(keep[i])idx.push(i);
+  const v=idx.map(i=>e[i]>thr*.7);let f=v.indexOf(true),l=v.lastIndexOf(true);if(f<0)return null;
+  f=Math.max(0,f-15);l=Math.min(idx.length-1,l+25);
+  const fin=[];for(let i=f;i<=l;){if(v[i]){fin.push(idx[i++]);continue;}let j=i;while(j<=l&&!v[j])j++;const g=j-i;
+    if($('tight').checked&&g>60&&j<=l){for(let q=0;q<25;q++)fin.push(idx[i+q]);for(let q=j-20;q<j;q++)fin.push(idx[q]);}else for(let q=i;q<j;q++)fin.push(idx[q]);i=j;}
+  const o=new Int16Array(fin.length*H),F=144;
+  fin.forEach((h,i)=>{const jin=i&&fin[i-1]!==h-1,jout=i+1<fin.length&&fin[i+1]!==h+1;for(let j=0;j<H;j++){let s=ch[h*H+j];if(jin&&j<F)s*=j/F;if(jout&&j>=H-F)s*=(H-j)/F;o[i*H+j]=Math.max(-1,Math.min(1,s))*32767;}});
+  return wav([o]);
+}
+
+/* vídeo: junta as tomadas boas, sem perder qualidade */
+function fragments(d,kids,mo){
+  const def={},r={},ex=kids.find(k=>k.t==='mvex');if(ex)boxes(d,ex.b,ex.e).filter(x=>x.t==='trex').forEach(x=>def[d.getUint32(x.b+4)]=[12,16,20].map(o=>d.getUint32(x.b+o)));
+  for(const[at,buf]of mo){const q=new DataView(buf),top=boxes(q,0,buf.byteLength)[0];
+    for(const tf of boxes(q,top.b,top.e).filter(x=>x.t==='traf')){const k=boxes(q,tf.b,tf.e),h=k.find(x=>x.t==='tfhd'),fl=q.getUint32(h.b)&0xffffff,id=q.getUint32(h.b+4);let o=h.b+8,base=at,[du,sz,fg]=def[id]||[0,0,0];
+      if(fl&1){base=u64(q,o);o+=8;}if(fl&2)o+=4;if(fl&8){du=q.getUint32(o);o+=4;}if(fl&16){sz=q.getUint32(o);o+=4;}if(fl&32)fg=q.getUint32(o);
+      const g=r[id]=r[id]||{size:[],dts:[0],cts:[],off:[],sync:[]},td=k.find(x=>x.t==='tfdt');let t=td?(q.getUint8(td.b)?u64(q,td.b+4):q.getUint32(td.b+4)):g.dts[g.size.length],pos=base;
+      for(const u of k.filter(x=>x.t==='trun')){const f=q.getUint32(u.b)&0xffffff,n=q.getUint32(u.b+4);let p=u.b+8,ff=null;if(f&1){pos=base+q.getInt32(p);p+=4;}if(f&4){ff=q.getUint32(p);p+=4;}
+        for(let i=0;i<n;i++){let a=du,z=sz,w=i||ff===null?fg:ff,c=0;if(f&256){a=q.getUint32(p);p+=4;}if(f&512){z=q.getUint32(p);p+=4;}if(f&1024){w=q.getUint32(p);p+=4;}if(f&2048){c=q.getInt32(p);p+=4;}
+          const N=g.size.length;g.dts[N]=t;g.size.push(z);g.cts.push(c);g.off.push(pos);g.sync.push(w&0x10000?0:1);pos+=z;t+=a;g.dts[N+1]=t;}}}}
+  return r;
+}
+const cc=(d,o)=>String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3));
+const u64=(d,o)=>d.getUint32(o)*4294967296+d.getUint32(o+4);
+function boxes(d,s,e){const r=[];while(s+8<=e){let n=d.getUint32(s),h=8;const t=cc(d,s+4);if(n===1){n=u64(d,s+8);h=16;}else if(n===0)n=e-s;if(n<h||s+n>e)break;r.push({t,s,b:s+h,e:s+n});s+=n;}return r;}
+async function openMp4(file){
+  let pos=0,moov=null,ftyp=null;const mo=[];
+  while(pos+8<=file.size){
+    const d=new DataView(await file.slice(pos,pos+16).arrayBuffer());let n=d.getUint32(0);const t=cc(d,4);
+    if(n===1)n=u64(d,8);else if(n===0)n=file.size-pos;
+    if(n<8||!/^[\w ©-]{4}$/.test(t))break;
+    if(t==='ftyp')ftyp=new Uint8Array(await file.slice(pos,pos+n).arrayBuffer());
+    if(t==='moov')moov=await file.slice(pos,pos+n).arrayBuffer();
+    if(t==='moof')mo.push([pos,await file.slice(pos,pos+n).arrayBuffer()]);
+    pos+=n;
+  }
+  if(!moov)throw new Error('não é mp4');
+  const d=new DataView(moov),U=(a,b)=>new Uint8Array(moov.slice(a,b)),top=boxes(d,0,moov.byteLength)[0],kids=boxes(d,top.b,top.e);
+  const frag=mo.length?fragments(d,kids,mo):null;
+  const mv=kids.find(k=>k.t==='mvhd'),mts=d.getUint32(mv.b+(d.getUint8(mv.b)?20:12));
+  const out={ftyp:ftyp||U(0,0),video:null,audio:null};
+  for(const k of kids.filter(k=>k.t==='trak')){
+    const c=boxes(d,k.b,k.e),f=(l,t)=>l.find(x=>x.t===t),mdia=boxes(d,f(c,'mdia').b,f(c,'mdia').e);
+    const hd=f(mdia,'hdlr'),kind=cc(d,hd.b+8);
+    if(kind!=='vide'&&kind!=='soun')continue;
+    const key=kind==='vide'?'video':'audio';if(out[key])continue;
+    const md=f(mdia,'mdhd'),ts=d.getUint32(md.b+(d.getUint8(md.b)?20:12));
+    const minf=boxes(d,f(mdia,'minf').b,f(mdia,'minf').e),st=boxes(d,f(minf,'stbl').b,f(minf,'stbl').e);
+    const tk=f(c,'tkhd'),sd=f(st,'stsd'),base={ts,shift:0,tkEnd:U(tk.e-60,tk.e),hdlr:U(hd.s,hd.e),lang:U(md.e-4,md.e),stsd:U(sd.s,sd.e),mhead:minf.filter(x=>x.t!=='stbl').map(x=>U(x.s,x.e)),pres(i){return(this.dts[i]+this.cts[i])/this.ts+this.shift;}};
+    if(frag){const g=frag[d.getUint32(tk.b+(d.getUint8(tk.b)?20:12))];if(g&&g.size.length)out[key]={...base,...g,n:g.size.length};continue;}
+    const sz=f(st,'stsz');if(!sz)throw new Error('mp4 sem tabela');
+    const fix=d.getUint32(sz.b+4),n=d.getUint32(sz.b+8);if(!n)continue;
+    const size=new Uint32Array(n),dts=new Float64Array(n+1),cts=new Int32Array(n),off=new Float64Array(n),sync=new Uint8Array(n);
+    for(let i=0;i<n;i++)size[i]=fix||d.getUint32(sz.b+12+4*i);
+    let b=f(st,'stts').b,i=0,t=0;
+    for(let q=d.getUint32(b+4),j=0;j<q;j++){const c=d.getUint32(b+8+8*j),x=d.getUint32(b+12+8*j);for(let z=0;z<c&&i<n;z++){dts[i++]=t;t+=x;}}
+    dts[n]=t;
+    const ct=f(st,'ctts');if(ct){i=0;for(let q=d.getUint32(ct.b+4),j=0;j<q;j++){const c=d.getUint32(ct.b+8+8*j),x=d.getInt32(ct.b+12+8*j);for(let z=0;z<c&&i<n;z++)cts[i++]=x;}}
+    const ss=f(st,'stss');if(ss){for(let q=d.getUint32(ss.b+4),j=0;j<q;j++)sync[d.getUint32(ss.b+8+4*j)-1]=1;}else sync.fill(1);
+    const co=f(st,'stco'),c6=f(st,'co64'),cb=(co||c6).b,cn=d.getUint32(cb+4),sc=f(st,'stsc').b,sn=d.getUint32(sc+4);
+    i=0;for(let j=0;j<sn;j++){const a=d.getUint32(sc+8+12*j),per=d.getUint32(sc+12+12*j),z=j+1<sn?d.getUint32(sc+20+12*j):cn+1;
+      for(let c=a;c<z;c++){let o=co?d.getUint32(cb+8+4*(c-1)):u64(d,cb+8+8*(c-1));for(let q=0;q<per&&i<n;q++){off[i]=o;o+=size[i++];}}}
+    // correção de início (edit list)
+    let shift=0;const ed=f(c,'edts');
+    if(ed){const el=boxes(d,ed.b,ed.e).find(x=>x.t==='elst');if(el){const v1=d.getUint8(el.b),q=d.getUint32(el.b+4),w=v1?20:12;let empty=0;
+      for(let j=0;j<q;j++){const o=el.b+8+w*j,du=v1?u64(d,o):d.getUint32(o),neg=v1?d.getInt32(o+8):d.getInt32(o+4),mt=v1?u64(d,o+8):neg;if(neg===-1)empty+=du/mts;else{shift=empty-mt/ts;break;}}}}
+    out[key]={...base,n,size,dts,cts,off,sync,shift};
+  }
+  if(!out.video)throw new Error('sem imagem');
+  out.dur=out.video.dts[out.video.n]/out.video.ts;
+  return out;
+}
+const u32=(...a)=>{const r=new Uint8Array(a.length*4),d=new DataView(r.buffer);a.forEach((x,i)=>d.setUint32(i*4,x>>>0));return r;};
+function join(a){let n=0;a.forEach(x=>n+=x.length);const r=new Uint8Array(n);n=0;a.forEach(x=>{r.set(x,n);n+=x.length;});return r;}
+const box=(t,...p)=>{const b=join(p);return join([u32(b.length+8),new TextEncoder().encode(t),b]);};
+const rle=a=>{const r=[];let c=0;for(let i=0;i<a.length;i++){c++;if(a[i+1]!==a[i]){r.push(c,a[i]);c=0;}}return r;};
+const eq=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+function joinMp4(src){
+  const V0=src[0].m.video,A0=src[0].m.audio;
+  if(src.some(({m})=>m.video.ts!==V0.ts||!eq(m.video.stsd,V0.stsd)||!eq(m.video.tkEnd,V0.tkEnd)||!m.audio!==!A0||A0&&(m.audio.ts!==A0.ts||!eq(m.audio.stsd,A0.stsd))))return null;
+  const V=V0,A=A0,m=src[0].m,vs=[],as=[];let base=0,D=0,lead=0;
+  const segs=src.map(({m,b,file})=>{const V=m.video;let n=1,hi=V.pres(0);while(n<V.n&&V.pres(n)<b){hi=Math.max(hi,V.pres(n));n++;}
+    for(;n<V.n;n++){let lo=Infinity;for(let q=n;q<Math.min(V.n,n+20);q++)lo=Math.min(lo,V.pres(q));if(hi<lo)break;hi=Math.max(hi,V.pres(n));}
+    D=Math.max(D,V.cts[0]);return{V,A:m.audio,n,file};});
+  let vi=0,ai=0,aT=0;
+  for(const {V,A,n,file} of segs){
+    const p0=V.dts[0]+V.cts[0];let end=0;
+    for(let i=0;i<n;i++){end=Math.max(end,V.dts[i]+V.cts[i]-p0+(V.dts[i+1]-V.dts[i]));vs.push({T:V,file,i,d:base+V.dts[i]-V.dts[0],c:V.cts[i]-V.cts[0]});}
+    const start=V.pres(0),from=base;base+=end;
+    if(A){let x=0;while(x<A.n&&A.pres(x)<start-.012)x++;
+      const g=x<A.n?Math.round((A.pres(x)-start+from/V.ts)*A.ts)-aT:0;
+      if(g>A.ts*.02){if(as.length)as[as.length-1].du+=g;else lead=g;aT+=g;}
+      for(;x<A.n&&(aT+(A.dts[x+1]-A.dts[x])/2)/A.ts<base/V.ts;x++){const du=A.dts[x+1]-A.dts[x];as.push({T:A,file,i:x,d:aT,du});aT+=du;}}
+  }
+  vs.forEach((s,i)=>{s.du=(i+1<vs.length?vs[i+1].d:base)-s.d;s.c+=D;});
+  const FT=new Uint8Array([0,0,0,24,102,116,121,112,105,115,111,109,0,0,2,0,105,115,111,109,109,112,52,50]);const parts=[];let run=null,size=0;const vc=[],ac=[];
+  const add=(T,list,from,to,tab)=>{if(from>=to)return;tab.push({at:size,n:to-from});for(let q=from;q<to;q++){const i=list[q].i,S=list[q],o=S.T.off[i],z=S.T.size[i];if(run&&run[2]===S.file&&run[1]===o)run[1]=o+z;else{run=[o,o+z,S.file];parts.push(run);}size+=z;}};
+  while(vi<vs.length||ai<as.length){
+    const lim=vi<vs.length?vs[vi].d/V.ts+1:Infinity;
+    let a=vi;while(vi<vs.length&&vs[vi].d/V.ts<lim)vi++;add(V,vs,a,vi,vc);
+    if(A){a=ai;while(ai<as.length&&as[ai].d/A.ts<lim)ai++;add(A,as,a,ai,ac);}
+  }
+  if(size>4e9)throw new Error('O resultado ficou grande demais (mais de 4 GB).');
+  const ID=[0x10000,0,0,0,0x10000,0,0,0,0x40000000];
+  const trak=(T,list,tab,id,du,media,head,lead=0)=>{
+    const durT=Math.round(du),mov=Math.round(du/T.ts*V.ts),sc=[];tab.forEach((c,i)=>{if(!i||tab[i-1].n!==c.n)sc.push(i+1,c.n,1);});
+    const st=rle(list.map(s=>s.du)),cs=list.map(s=>s.c||0),sy=[];list.forEach((s,i)=>s.T.sync[s.i]&&sy.push(i+1));
+    const t=[T.stsd,box('stts',u32(0,st.length/2,...st))];
+    if(cs.some(x=>x)){const r=rle(cs);t.push(box('ctts',u32(cs.some(x=>x<0)?0x1000000:0,r.length/2,...r)));}
+    if(sy.length<list.length)t.push(box('stss',arr(0,sy)));
+    t.push(box('stsc',u32(0,sc.length/3,...sc)),box('stsz',arr2(list.map(s=>s.T.size[s.i]))),box('stco',arr(0,tab.map(c=>c.at+head))));
+    return box('trak',box('tkhd',u32(3,0,0,id,0,mov),T.tkEnd),box('edts',box('elst',lead?u32(0,2,Math.round(lead/T.ts*V.ts),-1,0x10000,mov,media,0x10000):u32(0,1,mov,media,0x10000))),
+      box('mdia',box('mdhd',u32(0,0,0,T.ts,durT),T.lang),T.hdlr,box('minf',...T.mhead,box('stbl',...t))));
+  };
+  const arr=(v,l)=>{const r=new Uint8Array(8+4*l.length),d=new DataView(r.buffer);d.setUint32(0,v);d.setUint32(4,l.length);l.forEach((x,i)=>d.setUint32(8+4*i,x));return r;};
+  const arr2=l=>{const r=new Uint8Array(12+4*l.length),d=new DataView(r.buffer);d.setUint32(8,l.length);l.forEach((x,i)=>d.setUint32(12+4*i,x));return r;};
+  const make=head=>box('moov',box('mvhd',u32(0,0,0,V.ts,Math.round(base),0x10000,0x1000000,0,0,...ID,0,0,0,0,0,0,3)),trak(V,vs,vc,1,base,D,head),...(as.length?[trak(A,as,ac,2,aT-lead,0,head,lead)]:[]));
+  const head=FT.length+make(0).length+8;
+  return new Blob([FT,make(head),u32(size+8),'mdat',...parts.map(([a,b,f])=>f.slice(a,b))],{type:'video/mp4'});
+}
+
+/* palco */
+let busy=false,S=null;
+async function start(i,rec){
+  if(busy)return;busy=true;$('msg').textContent='';
+  const s=S={i,rec,cam:$('cam').value,parts:[],lastV:0,b:B[i],k:0,voice:0,quiet:0,cuts:[],floor:[],thr:.015,t0:0,y:0,live:false,end:false};
+  try{
+    if(!navigator.mediaDevices)throw{name:'nomic'};
+    s.vid=s.cam!=='no';
+    s.st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true},video:s.vid&&{facingMode:s.cam,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
+    s.ac=new AudioContext();await s.ac.resume();s.an=s.ac.createAnalyser();s.an.fftSize=2048;s.ac.createMediaStreamSource(s.st).connect(s.an);
+  }catch(e){
+    if(rec){busy=false;S=null;$('dl').className='small err';$('dl').textContent=e.name==='NotAllowedError'?APP?'Falta liberar a câmera ou o microfone. Abra Configurações > Apps > Teleprompter Natural > Permissões e permita os dois.':'O microfone ou a câmera está bloqueado. No Chrome, toque no ícone ao lado do endereço, abra Permissões e libere os dois.':e.name==='NotFoundError'?'Não encontrei microfone ou câmera neste aparelho.':e.name==='NotReadableError'?'Outro app está usando a câmera ou o microfone. Feche ele e tente de novo.':'Aqui o navegador não libera a gravação. Abra o arquivo no Chrome. Enquanto isso, use "Treinar sem gravar" como teleprompter e grave em outro app.';$('dl').scrollIntoView({block:'center'});return;}
+  }
+  $('dl').className='small';$('dl').textContent='';
+  try{s.wl=await navigator.wakeLock.request('screen');}catch(e){}
+  try{await document.documentElement.requestFullscreen();}catch(e){}
+  $('stage').classList.remove('hide');$('home').classList.add('hide');$('clock').textContent='00:00';
+  const fc=$('face');fc.classList.toggle('hide',!(s.vid&&$('prev').checked));fc.classList.toggle('back',s.cam==='environment');if(s.vid&&s.st){fc.srcObject=s.st;fc.play().catch(()=>{});}
+  s.roll=$('mode').value==='roll';$('now').classList.toggle('hide',s.roll);$('next').classList.toggle('hide',s.roll);$('roll').classList.toggle('hide',!s.roll);$('again').disabled=s.roll;
+  $('now').style.fontSize=$('roll').style.fontSize=$('size').value+'px';
+  if(s.roll){$('roll').innerHTML=s.b.p.map(p=>`<div>${p.map(w=>`<span class="${w.k?'w k':''}">${esc(w.t)}</span>`).join(' ')}</div>`).join('');s.y=$('view').clientHeight*.18;$('roll').style.transform=`translateY(${s.y}px)`;$('pos').textContent='';}
+  else show();
+  s.last=performance.now();requestAnimationFrame(tick);
+  $('count').classList.remove('hide');
+  for(let n=3;n;n--){$('count').textContent=n;await new Promise(r=>setTimeout(r,800));if(S!==s)return;}
+  $('count').classList.add('hide');
+  if(s.floor.length){const f=s.floor.slice().sort((a,b)=>a-b);s.thr=Math.min(.06,Math.max(.01,f[f.length>>1]*3));}
+  if(rec&&s.vid){take(s);$('dot').classList.add('on');}
+  else if(rec){s.data=[];s.mr=new MediaRecorder(s.st,{audioBitsPerSecond:192000});s.mr.ondataavailable=e=>e.data.size&&s.data.push(e.data);s.mr.start(1000);$('dot').classList.add('on');}
+  s.t0=s.from=performance.now();s.live=true;
+}
+function take(s){
+  const type=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1.640028,opus','video/mp4;codecs=avc1.42E01F,opus','video/webm;codecs=h264,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const mr=new MediaRecorder(s.st,{mimeType:type,videoBitsPerSecond:8e6,audioBitsPerSecond:192000}),p={mr,data:[],t:performance.now(),end:Infinity,type:type.split(';')[0]};
+  mr.onstart=()=>p.t=performance.now();mr.ondataavailable=e=>e.data.size&&p.data.push(e.data);p.done=new Promise(r=>mr.onstop=r);mr.start(1000);s.parts.push(p);
+}
+async function finishV(s){
+  await Promise.all(s.parts.map(p=>p.done));
+  const l=s.parts.filter(p=>p.end-p.t>300&&p.data.length);if(!l.length)return null;
+  const z=l[l.length-1];z.end=Math.min(z.end,Math.max(s.lastV+700,z.t+500));
+  const raw=l.map(p=>new Blob(p.data,{type:p.type}));
+  if(/webm/.test(l[0].type))return raw;
+  try{const src=[];for(let i=0;i<l.length;i++)src.push({file:raw[i],m:await openMp4(raw[i]),b:(l[i].end-l[i].t)/1000});
+    const r=joinMp4(src);const o=r?[r]:src.map(x=>joinMp4([x]));
+    return await Promise.all(o.map(async b=>new Blob([await b.arrayBuffer()],{type:'video/mp4'})));}
+  catch(e){return raw;}
+}
+function show(){
+  const s=S,p=s.b.p[s.k],m=$('mode').value;s.voice=s.quiet=0;s.from=performance.now();
+  $('now').className=m==='keys'?'keys':'';$('now').innerHTML=p.map(w=>`<span class="w ${w.k?'k':''}">${esc(w.t)}</span>`).join(' ');
+  const n=s.b.p[s.k+1];$('next').textContent=n?(m==='keys'?n.filter(w=>w.k):n).map(w=>w.t).join(' '):'';$('pos').textContent=(s.k+1)+'/'+s.b.p.length;
+}
+function go(){const s=S;if(!s||!s.live||s.roll)return;if(s.k+1<s.b.p.length){s.k++;show();}else stop();}
+function tick(t){
+  const s=S;if(!s)return;const dt=Math.min(200,t-s.last);s.last=t;let on=false;
+  if(s.an){const d=new Float32Array(2048);s.an.getFloatTimeDomainData(d);let q=0;for(const x of d)q+=x*x;const r=Math.sqrt(q/2048);$('lvl').firstChild.style.width=Math.min(100,r*500)+'%';if(!s.live)s.floor.push(r);on=r>s.thr;}
+  if(s.live){
+    $('clock').textContent=fmt((t-s.t0)/1000);
+    if(on){s.voice+=dt;s.quiet=0;s.lastV=t;}else s.quiet+=dt;
+    if(s.roll){if(!s.an||s.quiet<$('gap').value*100){const w=s.b.p.flat().length,h=$('roll').offsetHeight;s.y-=h/w*$('speed').value/60*dt/1000;$('roll').style.transform=`translateY(${s.y}px)`;}}
+    else if(s.an){const p=s.b.p[s.k];if(s.voice>250&&$('mode').value==='fade')$('now').classList.add('fade');
+      const g=$('gap').value*100;if(s.voice>p.length*400*.45&&s.quiet>(s.k+1<s.b.p.length?g:Math.max(1200,g)))go();}
+  }
+  if(S===s)requestAnimationFrame(tick);
+}
+function again(){const s=S;if(!s||!s.live||s.roll)return;
+  // logo depois de virar a frase, o erro foi na anterior
+  if(s.voice<200&&s.k>0){s.k--;s.from=s.prev&&s.prev[s.k]||s.from;}
+  if(s.vid&&s.rec){
+    s.parts=s.parts.filter(p=>{if(p.t>=s.from-50){p.end=0;}else p.end=Math.min(p.end,s.from);if(p.mr.state!=='inactive')p.mr.stop();return p.end;});
+    take(s);show();return;
+  }
+  const a=(s.from-s.t0)/1000,b=(performance.now()-s.t0)/1000;s.cuts.push([a,b]);show();}
+const _show=show;show=function(){_show();(S.prev=S.prev||[])[S.k]=S.from;};
+function close(){const s=S;S=null;if(!s)return;try{s.st&&s.st.getTracks().forEach(t=>t.stop());s.ac&&s.ac.close();s.wl&&s.wl.release();$('face').srcObject=null;if(document.fullscreenElement)document.exitFullscreen();}catch(e){}
+  $('dot').classList.remove('on');$('count').classList.add('hide');$('stage').classList.add('hide');$('home').classList.remove('hide');busy=false;}
+async function stop(){
+  const s=S;if(!s||s.end)return;if(!s.live||!s.rec)return leave(s);s.end=true;s.live=false;
+  if(s.vid)s.parts.forEach(p=>p.mr.state!=='inactive'&&p.mr.stop());else{const e=new Promise(r=>s.mr.onstop=r);s.mr.stop();await e;}
+  const ouviu=s.lastV>0;if(s.vid)await Promise.all(s.parts.map(p=>p.done));close();busy=true;$('dl').textContent=s.vid?'Preparando o vídeo...':'Preparando o áudio...';
+  try{const w=!ouviu?null:s.vid?await finishV(s):[await finish(new Blob(s.data,{type:s.mr.mimeType}),s.cuts,s.thr)];
+    if(!w||!w[0])throw 0;s.b.out=w;const ok=await new Promise(r=>{if(!DB)return r(false);const t=DB.transaction('a','readwrite');t.objectStore('a').put(w,s.b.id);t.oncomplete=()=>r(true);t.onerror=t.onabort=()=>r(false);});
+    $('dl').textContent=`Bloco ${s.i+1} gravado. Confira antes de seguir.`+(w.length>1?` Ficou em ${w.length} partes.`:'')+(/webm/.test(w[0].type)&&w.length>1?' As frases erradas ficaram no fim de cada parte: apare no CapCut.':'')+(ok?'':' Baixe agora, porque aqui o navegador não guarda.');}
+  catch(x){$('dl').className='small err';$('dl').textContent='Não ouvi sua voz nessa gravação. Chegue mais perto do microfone e tente de novo.';}
+  busy=false;draw();leave(s);
+}
+function leave(s){close();const el=$('blocks').children[s.i];el&&el.scrollIntoView({block:'center'});}
+$('stop').onclick=stop;$('again').onclick=again;$('cancel').onclick=()=>S&&!S.end&&leave(S);$('view').onclick=go;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S&&S.live)stop();});
+
+window.voltar=()=>{if(!S)return false;if(!S.end)leave(S);return true;};
+
+/* ajustes guardados */
+['mode','size','gap','speed','cam'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
+function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';}gapv();
+(async()=>{$('txt').value=get('tpn_t')||'';await dbReady;try{B=JSON.parse(get('tpn_b')||'[]');}catch(e){B=[];}for(const b of B){const x=await db('readonly',o=>o.get(b.id));b.out=x?Array.isArray(x)?x:[x]:null;}draw();})();
+</script>
+</body>
+</html>

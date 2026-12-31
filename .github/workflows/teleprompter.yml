@@ -1,0 +1,41 @@
+name: Teleprompter Natural (gerar APK)
+
+on:
+  push:
+    branches: ["teleprompter"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      # Guarda a assinatura de teste, para uma versão nova instalar por cima da antiga
+      - uses: actions/cache@v4
+        with:
+          path: ~/assinatura
+          key: teleprompter-assinatura-v1
+      - name: Criar a assinatura, só na primeira vez
+        run: |
+          test -f ~/assinatura/tp.keystore && echo "assinatura guardada" && exit 0
+          mkdir -p ~/assinatura
+          keytool -genkeypair -keystore ~/assinatura/tp.keystore -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Teleprompter Natural"
+      - name: Compilar
+        working-directory: teleprompter
+        run: gradle --no-daemon assembleDebug -PvCode=${{ github.run_number }}
+      - name: Colocar o APK na página de downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp teleprompter/app/build/outputs/apk/debug/app-debug.apk TeleprompterNatural.apk
+          gh release view teleprompter >/dev/null 2>&1 || gh release create teleprompter --target "$GITHUB_SHA" --latest=false --title "Teleprompter Natural" \
+            --notes "Teleprompter que grava vídeo ou voz para Android 10 ou superior. Baixe o TeleprompterNatural.apk, abra e permita instalar apps desconhecidos."
+          gh release upload teleprompter TeleprompterNatural.apk --clobber
