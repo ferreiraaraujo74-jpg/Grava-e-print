@@ -44,6 +44,9 @@ audio{width:100%;margin-top:10px}
 #warn{align-self:center;background:var(--err);color:#200;font-weight:700;border-radius:8px;padding:6px 14px;margin-top:8px}
 #rev{position:absolute;inset:0;background:var(--bg);z-index:3;overflow:auto;padding:16px}#rv{display:block;width:100%;max-height:40vh;background:#000;border-radius:10px}#rv.a{height:54px}
 .rp{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.rp span{flex:1;overflow-wrap:anywhere}.rp.on span{color:var(--or2)}
+#pre{text-align:center}#pre p{margin:8px 0 0}#pre .row{margin-top:12px}#pre button{flex:1 1 130px;min-height:58px;font-size:16px}
+#grid{position:absolute;z-index:1;pointer-events:none}#grid i{position:absolute;background:rgba(255,255,255,.55)}#grid i:nth-child(1),#grid i:nth-child(2){left:0;right:0;height:1px}#grid i:nth-child(1){top:33.3%;height:2px;background:var(--or)}#grid i:nth-child(2){top:66.6%}#grid i:nth-child(3),#grid i:nth-child(4){top:0;bottom:0;width:1px}#grid i:nth-child(3){left:33.3%}#grid i:nth-child(4){left:66.6%}
+#view.pre #now,#view.pre #next,#view.pre #roll{visibility:hidden}
 #ctl{flex-wrap:wrap;display:flex;gap:10px;margin-top:12px}#ctl button{flex:1 1 130px;min-height:58px;font-size:16px}
 </style>
 </head>
@@ -78,6 +81,7 @@ audio{width:100%;margin-top:10px}
     <label for="pace">Quando apagar as palavras: <span id="pacev"></span></label><input id="pace" type="range" min="60" max="140" step="5" value="100">
     <label for="gap">Tempo de silêncio para passar de frase: <span id="gapv"></span></label><input id="gap" type="range" min="3" max="15" value="6">
     <label for="speed">Velocidade do texto rolando</label><input id="speed" type="range" min="80" max="220" value="140">
+    <label class="chk"><input id="prechk" type="checkbox" checked> Ver a câmera antes de começar a gravar</label>
     <label for="prev">Minha imagem enquanto gravo</label><select id="prev"><option value="small">Pequena, embaixo do texto</option><option value="big">Tela cheia, com o texto por cima</option><option value="no">Não mostrar</option></select>
     <label class="chk"><input id="tight" type="checkbox" checked> Encurtar silêncios longos (só na gravação de voz)</label>
   </div>
@@ -85,12 +89,13 @@ audio{width:100%;margin-top:10px}
     <h2>Para não parecer que está lendo</h2>
     <p style="margin:0">Leia a frase com os olhos, respire e só depois fale. Fale como se contasse para um amigo. Se trocar uma palavra, siga em frente: isso deixa mais natural. Se travar, toque em <b>Errei</b> e repita só aquela frase. No vídeo, olhe para a câmera na hora de falar, não para a letra.</p>
   </div>
-  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.6</p>
+  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.7</p>
 </div>
 
 <div id="stage" class="hide">
   <div id="top"><span class="dot" id="dot"></span><span id="clock">00:00</span><div id="lvl"><i></i></div><span id="pos"></span></div>
-  <div id="view"><div id="now"></div><div id="next"></div><div id="roll" class="hide"></div><video id="face" class="hide" playsinline muted></video><div id="count" class="hide"></div></div>
+  <div id="view"><div id="now"></div><div id="next"></div><div id="roll" class="hide"></div><video id="face" class="hide" playsinline muted></video><div id="grid" class="hide"><i></i><i></i><i></i><i></i></div><div id="count" class="hide"></div></div>
+  <div id="pre" class="hide"><p id="preinfo" role="status"></p><p class="small">Deixe os olhos na linha de cima e fale um pouco: a barra verde tem que mexer. O vídeo salvo não sai espelhado.</p><div class="row"><button id="pout">Sair</button><button id="pswap">Trocar câmera</button><button id="pgo" class="main">Começar a gravar</button></div></div>
   <div id="warn" class="hide" role="status">Não estou ouvindo sua voz</div>
   <div id="rev" class="hide"><video id="rv" playsinline controls controlsList="nodownload"></video><p class="small" style="margin:10px 0">Toque em Ouvir para conferir. Se não gostou, regrave a partir daquela frase.</p><div id="rl"></div><div class="row" style="margin-top:12px"><button id="rall">Ouvir tudo</button><button id="rgo" class="main">Continuar</button><button id="rend">Terminar aqui</button><button id="rout">Sair sem guardar</button></div></div>
   <div id="ctl"><button id="cancel">Sair</button><button id="again">Errei, repetir</button><button id="check">Parar e conferir</button><button id="stop" class="main">Terminar</button></div>
@@ -380,7 +385,7 @@ async function start(i,rec){
   try{
     if(!navigator.mediaDevices)throw{name:'nomic'};
     s.vid=s.cam!=='no';
-    s.st=await openMic({video:s.vid&&{facingMode:s.cam,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
+    s.st=await openMic({video:s.vid&&VID(s.cam)});
     s.ac=new AudioContext();await s.ac.resume();s.an=s.ac.createAnalyser();s.an.fftSize=2048;s.ac.createMediaStreamSource(s.st).connect(s.an);
   }catch(e){
     if(rec){busy=false;S=null;$('dl').className='small err';$('dl').textContent=e.name==='NotAllowedError'?APP?'Falta liberar a câmera ou o microfone. Abra Configurações > Apps > Teleprompter Natural > Permissões e permita os dois.':'O microfone ou a câmera está bloqueado. No Chrome, toque no ícone ao lado do endereço, abra Permissões e libere os dois.':e.name==='NotFoundError'?'Não encontrei microfone ou câmera neste aparelho.':e.name==='gone'?micErr(e):e.name==='NotReadableError'?'Outro app está usando a câmera ou o microfone. Feche ele e tente de novo.':'Aqui o navegador não libera a gravação. Abra o arquivo no Chrome. Enquanto isso, use "Treinar sem gravar" como teleprompter e grave em outro app.';$('dl').scrollIntoView({block:'center'});return;}
@@ -395,6 +400,8 @@ async function start(i,rec){
   if(s.roll){$('roll').innerHTML=s.b.p.map(p=>`<div>${p.map(w=>`<span class="${w.k?'w k':''}">${esc(w.t)}</span>`).join(' ')}</div>`).join('');s.y=$('view').clientHeight*.18;$('roll').style.transform=`translateY(${s.y}px)`;$('pos').textContent='';}
   else show();
   s.last=performance.now();requestAnimationFrame(tick);
+  if(rec&&s.vid&&$('prechk').checked){await preview(s);if(S!==s)return;}
+  s.floor=[];
   $('count').classList.remove('hide');
   for(let n=3;n;n--){$('count').textContent=n;await new Promise(r=>setTimeout(r,800));if(S!==s)return;}
   $('count').classList.add('hide');
@@ -402,6 +409,27 @@ async function start(i,rec){
   if(rec){take(s);$('dot').classList.add('on');}
   s.t0=s.from=performance.now();s.live=s.began=true;
 }
+/* câmera antes de gravar */
+const VID=c=>({facingMode:c,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}});
+let preT=null;
+function preOff(){clearInterval(preT);preT=null;$('pre').classList.add('hide');$('grid').classList.add('hide');$('ctl').classList.remove('hide');$('view').classList.remove('pre');}
+function preview(s){return new Promise(go=>{
+  const f=$('face'),v=$('view'),big=v.classList.contains('big'),hid=f.classList.contains('hide');
+  v.classList.add('big','pre');f.classList.remove('hide');$('ctl').classList.add('hide');$('pre').classList.remove('hide');$('pgo').disabled=$('pswap').disabled=false;
+  const fit=()=>{const w=f.videoWidth,h=f.videoHeight,W=v.clientWidth,H=v.clientHeight,g=$('grid');if(!w)return;const k=Math.min(W/w,H/h);
+    g.classList.remove('hide');g.style.cssText=`width:${w*k}px;height:${h*k}px;left:${(W-w*k)/2}px;top:${(H-h*k)/2}px`;
+    $('preinfo').textContent=w>=h?'Deitado: bom para vídeo longo do YouTube':'Em pé: bom para Shorts. Para vídeo longo, vire o aparelho';};
+  $('preinfo').textContent='Abrindo a câmera...';preT=setInterval(fit,300);
+  $('pout').onclick=()=>leave(s);
+  $('pswap').onclick=async()=>{
+    $('pgo').disabled=$('pswap').disabled=true;const old=s.cam,nx=old==='user'?'environment':'user',aud=s.st.getAudioTracks();
+    s.st.getVideoTracks().forEach(t=>t.stop());let ok=false;
+    for(const c of[nx,old]){try{const n=await navigator.mediaDevices.getUserMedia({video:VID(c)});if(S!==s){n.getTracks().forEach(t=>t.stop());return;}s.st=new MediaStream([...aud,...n.getVideoTracks()]);s.cam=c;ok=true;break;}catch(e){}}
+    if(!ok){leave(s);$('dl').className='small err';$('dl').textContent='A câmera não abriu. Feche outros apps que usam a câmera e tente de novo.';return;}
+    f.srcObject=s.st;f.play().catch(()=>{});f.classList.toggle('back',s.cam==='environment');$('cam').value=s.cam;put('tpn_cam',s.cam);$('pgo').disabled=$('pswap').disabled=false;
+  };
+  $('pgo').onclick=()=>{preOff();v.classList.toggle('big',big);f.classList.toggle('hide',hid);go();};
+});}
 function take(s){
   const type=!s.vid?['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t)):['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1.640028,opus','video/mp4;codecs=avc1.42E01F,opus','video/webm;codecs=h264,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
   const mr=new MediaRecorder(s.st,{mimeType:type,videoBitsPerSecond:8e6,audioBitsPerSecond:192000,videoKeyFrameIntervalDuration:1000}),p={mr,data:[],t:performance.now(),end:Infinity,type:type.split(';')[0]};
@@ -455,7 +483,7 @@ function again(){const s=S;if(!s||!s.live||s.roll)return;
   if(s.voice<200&&s.k>0){s.k--;s.from=s.prev&&s.prev[s.k]||s.from;}
   cutFrom(s,s.from);if(s.rec)take(s);show();}
 const _show=show;show=function(){_show();(S.prev=S.prev||[])[S.k]=S.from;};
-function close(){const s=S;S=null;if(!s)return;try{s.st&&s.st.getTracks().forEach(t=>t.stop());s.ac&&s.ac.close();s.wl&&s.wl.release();$('face').srcObject=null;revOff();if(document.fullscreenElement)document.exitFullscreen();}catch(e){}
+function close(){const s=S;S=null;if(!s)return;try{s.st&&s.st.getTracks().forEach(t=>t.stop());s.ac&&s.ac.close();s.wl&&s.wl.release();$('face').srcObject=null;revOff();preOff();if(document.fullscreenElement)document.exitFullscreen();}catch(e){}
   $('dot').classList.remove('on');$('warn').classList.add('hide');$('count').classList.add('hide');$('stage').classList.add('hide');$('home').classList.remove('hide');busy=false;}
 async function stop(){
   const s=S;if(!s||s.end)return;if(!s.live&&!s.paused||!s.rec)return leave(s);s.end=true;s.live=false;
@@ -525,6 +553,7 @@ window.voltar=()=>{if(!S)return false;if(!S.end)leave(S);return true;};
 /* ajustes guardados */
 ['mode','size','gap','speed','cam','prev','pace'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
 function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';const q=+$('pace').value;$('pacev').textContent=q===100?'no meu ritmo':q>100?'mais cedo':'mais tarde';}gapv();
+$('prechk').checked=get('tpn_pre')!=='0';$('prechk').onchange=()=>put('tpn_pre',$('prechk').checked?'1':'0');
 if(APP){$('all').textContent='Salvar todos separados';$('one').textContent='Salvar tudo em um arquivo só';}
 (async()=>{$('txt').value=get('tpn_t')||'';await dbReady;try{B=JSON.parse(get('tpn_b')||'[]');}catch(e){B=[];}for(const b of B){const x=await db('readonly',o=>o.get(b.id));b.out=x?Array.isArray(x)?x:[x]:null;}draw();})();
 </script>
