@@ -10,8 +10,8 @@ for f in original narracao1 mudo narracao2; do
 done
 adb shell am instrument -w $A.test/androidx.test.runner.AndroidJUnitRunner | tee teste.txt
 grep -q "OK (" teste.txt || { adb logcat -d | grep -iE "transformer|ExportException|AndroidRuntime" | tail -40; exit 1; }
-adb exec-out run-as $A cat files/saida.mp4 > saida.mp4
-python3 leitor-react/teste/videos.py conferir saida.mp4
+for c in react mudo; do adb exec-out run-as $A cat files/saida_$c.mp4 > saida_$c.mp4; done
+python3 leitor-react/teste/videos.py conferir react mudo
 # o app abre sem fechar sozinho
 adb logcat -c
 adb shell am start -W -n $A/.MainActivity

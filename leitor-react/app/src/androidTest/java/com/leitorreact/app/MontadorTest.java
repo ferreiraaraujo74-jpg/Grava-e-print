@@ -19,32 +19,45 @@ import java.util.concurrent.TimeUnit;
 
 @RunWith(AndroidJUnit4.class)
 public class MontadorTest {
-    @Test
-    public void juntaFormatosDiferentes() throws Exception {
-        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        File d = c.getFilesDir();
-        Uri original = Uri.fromFile(new File(d, "original.mp4"));
+    private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+    private Montador.Peca original(long s) {
+        return new Montador.Peca(Uri.fromFile(new File(c.getFilesDir(), "original.mp4")), s * 1000, (s + 6) * 1000);
+    }
+
+    private Montador.Peca inteiro(String n) {
+        return new Montador.Peca(Uri.fromFile(new File(c.getFilesDir(), n + ".mp4")), 0, 0);
+    }
+
+    private void montar(String nome, Montador.Peca... pecas) throws Exception {
         CountDownLatch fim = new CountDownLatch(1);
         String[] erro = {""};
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> new Montador().montar(c, Arrays.asList(
-                new Montador.Peca(original, 7000, 13000),
-                new Montador.Peca(Uri.fromFile(new File(d, "narracao1.mp4")), 0, 0),
-                new Montador.Peca(original, 31000, 37000),
-                new Montador.Peca(Uri.fromFile(new File(d, "mudo.mp4")), 0, 0),
-                new Montador.Peca(Uri.fromFile(new File(d, "narracao2.mp4")), 0, 0)
-        ), 720, new File(d, "saida.mp4"), new Montador.Aviso() {
-            @Override
-            public void pronto() {
-                fim.countDown();
-            }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> new Montador().montar(c, Arrays.asList(pecas), 720,
+                new File(c.getFilesDir(), "saida_" + nome + ".mp4"), new Montador.Aviso() {
+                    @Override
+                    public void pronto() {
+                        fim.countDown();
+                    }
 
-            @Override
-            public void falhou(String motivo) {
-                erro[0] = motivo;
-                fim.countDown();
-            }
-        }));
-        assertTrue("demorou demais", fim.await(8, TimeUnit.MINUTES));
+                    @Override
+                    public void falhou(String motivo) {
+                        erro[0] = motivo;
+                        fim.countDown();
+                    }
+                }));
+        assertTrue("demorou demais", fim.await(9, TimeUnit.MINUTES));
         assertEquals("", erro[0]);
+    }
+
+    /** Catorze pedaços: o som não pode ir desandando ao longo do vídeo. */
+    @Test
+    public void reactCompleto() throws Exception {
+        Montador.Peca a = original(7), b = original(31), x = inteiro("narracao1"), y = inteiro("narracao2");
+        montar("react", a, x, b, y, a, x, b, y, a, x, b, y, y, x);
+    }
+
+    @Test
+    public void pedacoSemSom() throws Exception {
+        montar("mudo", original(7), inteiro("mudo"), inteiro("narracao1"), inteiro("mudo"), inteiro("narracao2"), original(31));
     }
 }

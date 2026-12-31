@@ -14,9 +14,19 @@ def criar():
     v("mudo.mp4", "640x360", 6, ["-bf", "0"], som=False)
     v("narracao2.mp4", "720x1280", 6, ["-bf", "0", "-c:a", "libopus"], taxa=48000, canais="mono")
 
-def conferir(f):
+# (arquivo, início, duração, tem som)
+O = lambda a: ("original", a, 6, True)
+N1, N2, MUDO = ("narracao1", 0, 6, True), ("narracao2", 0, 6, True), ("mudo", 0, 6, False)
+CASOS = {
+    "react": [O(7), N1, O(31), N2] * 3 + [N2, N1],
+    "mudo": [O(7), MUDO, N1, MUDO, N2, O(31)],
+}
+
+def conferir(caso):
+    f = f"saida_{caso}.mp4"
     i = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", f]))["streams"]
-    print([(s["codec_name"], s.get("width"), s.get("height"), s["duration"]) for s in i])
+    v = [x for x in i if x["codec_type"] == "video"][0]
+    print("==", caso, [(x["codec_name"], x.get("width"), x.get("height"), x["duration"]) for x in i])
     p = subprocess.run(["ffmpeg", "-i", f, "-vf", "crop=60:60,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
                         "-af", "silencedetect=n=-30dB:d=0.3", "-f", "null", "/dev/null"], capture_output=True, text=True)
     t, claro, luz = 0, [], False
@@ -27,15 +37,19 @@ def conferir(f):
             b = float(l.split("=")[1]) > 180
             if b and not luz: claro.append(t)
             luz = b
-    dur = float(i[0]["duration"])
-    apito = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr) if float(x) < dur - 0.5]
-    print("clarões", claro, "\napitos ", apito)
-    # original 7-13 (11), narração (1), original 31-37 (31), mudo (1, sem apito), narração em pé (1)
-    assert abs(dur - 30) < 0.6, dur
-    assert {s["codec_name"] for s in i} == {"h264", "aac"} and (i[0]["width"], i[0]["height"]) == (1280, 720)
-    sem_som = [c for c in claro if 18 < c < 24]
-    com_som = [c for c in claro if c not in sem_som]
-    assert len(com_som) >= 4 and all(min(abs(c - a) for a in apito) < 0.12 for c in com_som), "som fora da imagem"
-    print("SOM E IMAGEM JUNTOS")
+    apito = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr)]
+    ruim, base = 0, 0
+    for n, (nome, a, d, som) in enumerate(CASOS[caso]):
+        alvo = base + ((1 - a) % 5)
+        img = min(claro, key=lambda x: abs(x - alvo))
+        dif = min((x - img for x in apito), key=abs) if som else 0
+        print(f"pedaço {n} {nome}: devia {alvo:.2f} imagem {img:.2f} som {dif:+.3f}")
+        ruim += abs(dif) > 0.12 or abs(img - alvo) > 0.4
+        base += d
+    assert {x["codec_name"] for x in i} == {"h264", "aac"} and (v["width"], v["height"]) == (1280, 720)
+    assert abs(float(v["duration"]) - base) < 0.6, v["duration"]
+    print("RESULTADO", caso, "JUNTOS" if not ruim else f"{ruim} fora")
+    return not ruim
 
-criar() if sys.argv[1] == "criar" else conferir(sys.argv[2])
+if sys.argv[1] == "criar": criar()
+else: sys.exit(0 if all([conferir(c) for c in sys.argv[2:]]) else 1)
