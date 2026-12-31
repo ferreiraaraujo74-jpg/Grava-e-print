@@ -5,11 +5,16 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -22,10 +27,17 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Mostra o Leitor e entrega a ele a escolha do vídeo e a galeria. */
 public class MainActivity extends Activity {
@@ -36,6 +48,10 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> escolha;
     private boolean pedindoVideo;
     private volatile Uri video;
+    private final Handler principal = new Handler(Looper.getMainLooper());
+    private final Montador montador = new Montador();
+    private volatile int montagem;
+    private int vezMontagem;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -102,11 +118,55 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int c, int r, Intent d) {
         super.onActivityResult(c, r, d);
+        if (c == 2) {
+            List<Uri> l = new ArrayList<>();
+            if (r == RESULT_OK && d != null) {
+                if (d.getClipData() != null) {
+                    for (int i = 0; i < d.getClipData().getItemCount(); i++) l.add(d.getClipData().getItemAt(i).getUri());
+                } else if (d.getData() != null) {
+                    l.add(d.getData());
+                }
+            }
+            new Thread(() -> devolver(l)).start();
+            return;
+        }
         if (c != 1 || escolha == null) return;
         Uri u = r == RESULT_OK && d != null ? d.getData() : null;
         if (u != null && pedindoVideo) video = u;
         escolha.onReceiveValue(u == null ? null : new Uri[]{u});
         escolha = null;
+    }
+
+    /** Lê nome e duração dos vídeos de narração e entrega para a tela. */
+    private void devolver(List<Uri> lista) {
+        JSONArray a = new JSONArray();
+        for (Uri u : lista) {
+            try { // para o projeto continuar abrindo esse vídeo outro dia
+                getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            String nome = "vídeo";
+            double dur = 0;
+            try (Cursor q = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (q != null && q.moveToFirst() && q.getString(0) != null) nome = q.getString(0);
+            } catch (Exception ignored) {
+            }
+            MediaMetadataRetriever m = new MediaMetadataRetriever();
+            try {
+                m.setDataSource(this, u);
+                dur = Long.parseLong(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)) / 1000.0;
+            } catch (Exception ignored) {
+            }
+            try {
+                m.release();
+            } catch (Exception ignored) {
+            }
+            try {
+                a.put(new JSONObject().put("u", u.toString()).put("n", nome).put("d", dur));
+            } catch (JSONException ignored) {
+            }
+        }
+        runOnUiThread(() -> web.evaluateJavascript("window.narracoes&&narracoes(" + a + ")", null));
     }
 
     @Override
@@ -118,6 +178,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        montador.cancelar();
         web.destroy();
         super.onDestroy();
     }
@@ -198,6 +259,114 @@ public class MainActivity extends Activity {
 
         private volatile int progresso;
         private volatile int trabalho; // muda a cada cópia nova ou cancelada
+
+        @JavascriptInterface
+        public void escolherNarracao(boolean varios) {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, varios)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(i, 2);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Não encontrei um app para escolher vídeos.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void abrirUri(String u) {
+            lancar(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(u), "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        }
+
+        /** Monta o vídeo completo. pecas: [{u, a, b}]; sem u, é um trecho do vídeo original. */
+        @JavascriptInterface
+        public void montar(String pecas, int altura, String nome) {
+            montagem = 0;
+            erro = "";
+            List<Montador.Peca> l = new ArrayList<>();
+            try {
+                JSONArray a = new JSONArray(pecas);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.getJSONObject(i);
+                    Uri u = o.has("u") ? Uri.parse(o.getString("u")) : video;
+                    try (AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r")) {
+                        if (f == null) throw new IOException();
+                    } catch (Exception e) {
+                        throw new IOException(o.has("u") ? "um vídeo de narração foi apagado ou mudou de lugar. Escolha ele de novo" : "escolha o vídeo original de novo");
+                    }
+                    l.add(new Montador.Peca(u, o.optLong("a"), o.optLong("b")));
+                }
+            } catch (Exception e) {
+                erro = String.valueOf(e.getMessage());
+                montagem = -1;
+                return;
+            }
+            File temp = new File(getCacheDir(), "montagem.mp4");
+            principal.post(() -> {
+                final int vez = ++vezMontagem;
+                montador.cancelar();
+                temp.delete();
+                try {
+                    montador.montar(MainActivity.this, l, altura, temp, new Montador.Aviso() {
+                        @Override
+                        public void pronto() {
+                            montagem = 98;
+                            new Thread(() -> guardar(temp, nome, vez)).start();
+                        }
+
+                        @Override
+                        public void falhou(String motivo) {
+                            temp.delete();
+                            erro = motivo;
+                            montagem = -1;
+                        }
+                    });
+                } catch (Exception e) {
+                    erro = String.valueOf(e.getMessage());
+                    montagem = -1;
+                    return;
+                }
+                acompanhar(vez);
+            });
+        }
+
+        private void acompanhar(int vez) {
+            if (vez != vezMontagem || montagem < 0 || montagem >= 98) return;
+            montagem = Math.min(97, montador.progresso(montagem));
+            principal.postDelayed(() -> acompanhar(vez), 400);
+        }
+
+        private void guardar(File temp, String nome, int vez) {
+            boolean ok = comecar(nome, "video/mp4");
+            if (ok) {
+                try (FileInputStream e = new FileInputStream(temp)) {
+                    byte[] b = new byte[1 << 18];
+                    for (int n = e.read(b); n > 0; n = e.read(b)) saida.write(b, 0, n);
+                    ok = terminar(temp.length());
+                } catch (Exception x) {
+                    erro = String.valueOf(x.getMessage());
+                    cancelar();
+                    ok = false;
+                }
+            }
+            temp.delete();
+            if (vez == vezMontagem) montagem = ok ? 100 : -1;
+        }
+
+        @JavascriptInterface
+        public int montagem() {
+            return montagem;
+        }
+
+        @JavascriptInterface
+        public void cancelarMontagem() {
+            principal.post(() -> {
+                vezMontagem++;
+                montador.cancelar();
+                new File(getCacheDir(), "montagem.mp4").delete();
+            });
+        }
 
         /** O vídeo escolhido ainda está acessível e é o mesmo que a tela leu? */
         @JavascriptInterface

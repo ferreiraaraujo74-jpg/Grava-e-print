@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leitor de Vídeo React 2.3</title>
+<title>Leitor de Vídeo React 3.0</title>
 <style>
 :root{--bg:#0d0d0d;--card:#1a1a1a;--line:#333;--txt:#f2f2f2;--mut:#ababab;--or:#ff7a00;--or2:#ffb066;--ok:#3ecf6e;--err:#ff7070}
 *{box-sizing:border-box}
@@ -84,6 +84,14 @@ button:disabled{opacity:.45}
     </div>
     <p class="small" id="cutMsg" role="status"></p><div id="ready"></div>
   </div>
+  <div class="card hide" id="final">
+    <h2>Vídeo completo</h2>
+    <p class="small" id="nvinfo" style="margin:0 0 10px"></p>
+    <button id="nvall">Colocar os vídeos das narrações</button>
+    <label for="qual">Qualidade</label>
+    <select id="qual"><option value="1080">1080p, melhor para o YouTube</option><option value="720">720p, monta mais rápido</option></select>
+    <div style="margin-top:12px"><button id="mount" class="main">Montar vídeo completo</button></div>
+  </div>
   <div class="row" style="margin-bottom:12px"><button id="tabS" class="on">Roteiro</button><button id="tabT">Transcrição</button></div>
   <div id="script">
     <div id="titles"></div>
@@ -101,7 +109,7 @@ button:disabled{opacity:.45}
   <div class="row" style="margin-top:10px"><button id="exp">Salvar projeto em arquivo</button><label class="file" style="padding:11px 14px;border-width:1px"><input id="imp" type="file" accept=".json,application/json"><b>Abrir projeto</b></label></div>
   <p class="small" id="storeMsg"></p>
 </div>
-<p class="small" style="text-align:center">Leitor de Vídeo React · versão 2.3</p>
+<p class="small" style="text-align:center">Leitor de Vídeo React · versão 3.0</p>
 </div>
 <div id="toast" class="hide" role="status"><span id="tmsg"></span><div class="row"><button id="tview" class="main hide">Abrir</button><button id="tshare" class="hide">Enviar para outro app</button><button id="tstop" class="hide">Cancelar</button><button id="tx">Fechar</button></div></div>
 
@@ -163,7 +171,7 @@ let BUSY=false,ABORT=null,WAKE=null;
 function status(m,c=''){$('status').className='small '+c;$('status').textContent=m;}
 function progress(p){$('barw').classList.toggle('hide',p==null);if(p!=null)$('bar').style.width=Math.round(p*100)+'%';}
 async function busy(on){
-  BUSY=on;['go','manual','redo','dlAll','dlOne','video'].forEach(i=>$(i).disabled=on);
+  BUSY=on;['go','manual','redo','dlAll','dlOne','video','nvall','mount'].forEach(i=>$(i).disabled=on);
   $('cancel').classList.toggle('hide',!on);
   if(on){ABORT=new AbortController();try{WAKE=await navigator.wakeLock.request('screen');}catch(e){}}
   else{progress(null);try{WAKE&&WAKE.release();}catch(e){}WAKE=null;}
@@ -535,7 +543,7 @@ async function makeScript(){
   const max=min*60*.55,sum=()=>items.filter(x=>x.use).reduce((s,x)=>s+x.end-x.start,0);
   while(sum()>max&&items.filter(x=>x.use).length>2)items.filter(x=>x.use).sort((a,b)=>a.score-b.score)[0].use=false;
   const h=rng(r.gancho);
-  P.dur=min;P.items=items;P.titles=(r.titulos||[]).slice(0,3);P.cover=r.capa||'';
+  P.nv={};P.dur=min;P.items=items;P.titles=(r.titulos||[]).slice(0,3);P.cover=r.capa||'';
   P.hook=h?{id:uid(),start:h.start,end:Math.min(h.end,h.start+20),use:true}:null;
   P.txt={abertura:r.abertura||'',cta1:r.cta_inicio||'',cta2:r.cta_meio||'',fim:r.fechamento||''};
   save();
@@ -569,16 +577,28 @@ $('dur').onchange=()=>{if(P&&P.items&&!P.titles.length){P.dur=+$('dur').value;sa
 /* ===== roteiro na tela ===== */
 const usedItems=()=>P.items.filter(x=>x.use);
 function numbers(){const m={};let n=1;if(P.hook&&P.hook.use)m[P.hook.id]=n++;usedItems().forEach(x=>m[x.id]=n++);return m;}
+/* narrações: um lugar para cada bloco entre colchetes do roteiro, na mesma ordem do Teleprompter */
+function slots(){
+  const u=usedItems(),half=Math.ceil(u.length/2),nv=P.nv||{},j=(...a)=>a.filter(x=>x&&x.trim()).join('\n'),l=[{id:'abertura',name:'abertura',txt:j(P.txt.abertura,P.txt.cta1)}];
+  u.forEach((x,i)=>l.push({id:x.id,name:x.title||'trecho',x,txt:j(x.op,x.narr,i+1===half&&i+1<u.length?P.txt.cta2:'')}));l.push({id:'fim',name:'fechamento',txt:j(P.txt.fim)});
+  l.forEach(n=>n.v=nv[n.id]&&nv[n.id].length?nv[n.id]:null);return l;
+}
 function meter(){
   const orig=(P.hook&&P.hook.use?P.hook.end-P.hook.start:0)+usedItems().reduce((s,x)=>s+x.end-x.start,0);
-  const mine=(Object.values(P.txt).reduce((s,x)=>s+words(x),0)+usedItems().reduce((s,x)=>s+words(x.narr)+words(x.op),0))/WPS;
-  const tot=orig+mine,pc=tot?Math.round(mine/tot*100):0,miss=usedItems().filter(x=>!x.op.trim()).length,alvo=P.dur*60;
+  const mine=slots().reduce((s,n)=>s+(n.v?n.v.reduce((q,c)=>q+c.d,0):words(n.txt)/WPS),0);
+  const tot=orig+mine,pc=tot?Math.round(mine/tot*100):0,miss=usedItems().filter(x=>!x.op.trim()&&!(P.nv||{})[x.id]).length,alvo=P.dur*60;
   let tip='';
   if(tot&&pc<50)tip='Tem mais vídeo original do que você falando. Comente mais ou tire algum trecho.';
   else if(tot<alvo*.85)tip=`Faltam uns ${fmt(alvo-tot)} para ${P.dur} minutos. Dê a sua opinião ou marque mais trechos.`;
   else if(tot>alvo*1.15)tip=`Passou uns ${fmt(tot-alvo)} de ${P.dur} minutos.`;
   $('meter').innerHTML=`<div><b>${fmt(tot)}</b> de ${P.dur} minutos (estimado)</div><div class="meter"><div class="y" style="width:${pc}%"></div><div class="o" style="width:${tot?100-pc:0}%"></div></div>
   <p class="small" style="margin:0 0 10px"><b style="color:var(--or2)">Você: ${fmt(mine)} (${pc}%)</b> · Vídeo original: ${fmt(orig)}${miss?`<br>Sem a sua opinião ainda: ${miss} ${miss>1?'trechos':'trecho'}.`:''}${tip?'<br>'+tip:''}</p>`;
+  if(APP){const l=slots(),need=l.filter(n=>n.txt||n.v),ok=need.filter(n=>n.v).length;$('final').classList.remove('hide');
+    $('nvinfo').textContent=need.length?`${ok} de ${need.length} narrações com vídeo. Grave no Teleprompter e escolha todos de uma vez: eles entram na ordem do roteiro.`:'Coloque os seus vídeos entre os trechos. Eles entram na ordem do roteiro.';}
+}
+function nvBox(id,label){
+  if(!APP)return'';const v=(P.nv||{})[id];
+  return `<label>${label}</label>`+(v&&v.length?v.map((c,k)=>`<div class="proj" style="border:0;padding:4px 0"><span>${esc(c.n)} <span class="time">${fmt(c.d)}</span></span><button data-nvsee="${id}" data-k="${k}">Ver</button></div>`).join('')+`<div class="row"><button data-nv="${id}">Trocar vídeo</button><button data-nvdel="${id}">Tirar</button></div>`:`<button data-nv="${id}">Colocar meu vídeo aqui</button>`);
 }
 const ta=(k,id,label,v,ph='')=>`<label for="${k}_${id}">${label}</label><textarea id="${k}_${id}" data-k="${k}" data-id="${id}" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
 function clip(x,num,isHook,arrows){
@@ -589,7 +609,7 @@ function clip(x,num,isHook,arrows){
   <div class="row adj"><button data-act="play" data-id="${x.id}">▶ Ver</button><button data-act="cut" data-id="${x.id}">${APP?'Salvar':'Baixar'}</button>
   <button data-act="s-" data-id="${x.id}">Início −1s</button><button data-act="s+" data-id="${x.id}">Início +1s</button><button data-act="e-" data-id="${x.id}">Fim −1s</button><button data-act="e+" data-id="${x.id}">Fim +1s</button>
   ${arrows?`<button data-act="up" data-id="${x.id}" aria-label="Subir">↑</button><button data-act="down" data-id="${x.id}" aria-label="Descer">↓</button>`:''}</div>
-  ${isHook||!x.use?'':ta('op',x.id,esc(x.q||'O que você acha disso?'),x.op,'Escreva ou dite do seu jeito')+ta('narr',x.id,'Narração (pode mudar)',x.narr)}</div>`;
+  ${isHook||!x.use?'':ta('op',x.id,esc(x.q||'O que você acha disso?'),x.op,'Escreva ou dite do seu jeito')+ta('narr',x.id,'Narração (pode mudar)',x.narr)+nvBox(x.id,'Seu vídeo desta narração')}</div>`;
 }
 function render(){
   $('out').classList.remove('hide');meter();
@@ -601,9 +621,9 @@ function render(){
   if(o==='s'){
     const half=Math.ceil(usedItems().length/2);let c=0;
     if(P.hook)h+=clip(P.hook,N[P.hook.id],true);
-    h+=box('abertura','Abertura')+box('cta1','Pedido de inscrição');
+    h+=box('abertura','Abertura')+box('cta1','Pedido de inscrição')+(APP?`<div class="card">${nvBox('abertura','Seu vídeo da abertura')}</div>`:'');
     l.forEach(x=>{h+=clip(x,N[x.id],false,true);if(x.use&&++c===half&&c<usedItems().length)h+=box('cta2','Pedido de comentário (meio)');});
-    h+=box('fim','Fechamento');
+    h+=box('fim','Fechamento')+(APP?`<div class="card">${nvBox('fim','Seu vídeo do fechamento')}</div>`:'');
   }else h=l.map(x=>clip(x,N[x.id],false,false)).join('');
   $('items').innerHTML=h||'<p class="small">Nenhum trecho ainda.</p>';
   const L=lines();
@@ -614,7 +634,10 @@ let saveT;
 $('items').oninput=e=>{const d=e.target.dataset;if(!d.k)return;if(d.k==='txt')P.txt[d.id]=e.target.value;else find(d.id)[d.k]=e.target.value;meter();clearTimeout(saveT);saveT=setTimeout(save,500);};
 $('items').onchange=e=>{const d=e.target.dataset;if(d.act==='use'){find(d.id).use=e.target.checked;save();render();}};
 $('items').onclick=e=>{
-  const b=e.target.closest('button');if(!b)return;const x=find(b.dataset.id),a=b.dataset.act;if(!x)return;
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.nv)return pickNv(b.dataset.nv);if(b.dataset.nvsee)return APP.abrirUri(P.nv[b.dataset.nvsee][b.dataset.k].u);
+  if(b.dataset.nvdel){delete P.nv[b.dataset.nvdel];save();render();return;}
+const x=find(b.dataset.id),a=b.dataset.act;if(!x)return;
   if(a==='play')return preview(x.start,x.end);
   if(a==='cut')return work(()=>cuts([x]));
   if(a==='s-')x.start=Math.max(0,x.start-1);if(a==='s+')x.start=Math.min(x.end-1,x.start+1);
@@ -690,6 +713,43 @@ $('dlOne').onclick=()=>{const l=allUsed();if(!l.length)return say('Marque pelo m
 
 window.voltar=()=>{if(!$('player').classList.contains('hide')){closePlayer();return true;}return false;};
 if(APP){$('dlAll').textContent='Salvar trechos na Galeria';$('dlOne').textContent='Salvar tudo em um vídeo só';}
+/* ===== vídeos da narração e montagem final (só no aplicativo) ===== */
+let NVTO=null;
+function pickNv(id){if(BUSY)return;NVTO=id;APP.escolherNarracao(id==='*');}
+$('nvall').onclick=()=>pickNv('*');
+window.narracoes=l=>{ // chamado pelo aplicativo: [{u,n,d}]
+  if(!P||!NVTO)return;const id=NVTO;NVTO=null;const bad=l.filter(c=>!(c.d>0)).length;l=l.filter(c=>c.d>0);
+  if(!l.length)return say(bad?'Não consegui abrir esse vídeo.':'Nenhum vídeo escolhido.','err');
+  P.nv=P.nv||{};
+  if(id!=='*'){P.nv[id]=l.slice(0,1);save();render();return say('Vídeo colocado.','info');}
+  l.sort((a,b)=>a.n.localeCompare(b.n,'pt',{numeric:true}));
+  const all=slots(),t=all.some(n=>n.txt)?all.filter(n=>n.txt):all,num=l.map(c=>c.n.match(/^(\d{1,2})([a-z]?)[_ -]/i));let used=0;
+  if(num.every(m=>m&&+m[1]>=1&&+m[1]<=t.length)){ // 01_video, 02_video...: o número diz o lugar
+    const g={};l.forEach((c,i)=>{(g[+num[i][1]-1]=g[+num[i][1]-1]||{})[num[i][2].toLowerCase()]=c;});
+    for(const k in g){P.nv[t[k].id]=Object.keys(g[k]).sort().map(q=>g[k][q]);used++;}
+  }else l.slice(0,t.length).forEach((c,i)=>{P.nv[t[i].id]=[c];used++;});
+  save();render();const left=t.filter(n=>!P.nv[n.id]).length;
+  say(`${used} ${used>1?'narrações receberam vídeo':'narração recebeu vídeo'}.`+(left?` Ainda ${left>1?'faltam '+left:'falta 1'}.`:'')+(l.length>t.length?' Sobraram vídeos sem lugar.':'')+' Confira a ordem no roteiro.','info');
+};
+let SURE=0;
+$('mount').onclick=()=>{
+  if(BUSY||!P)return;const h=P.hook&&P.hook.use?P.hook:null,l=slots(),pc=[],clip=x=>pc.push({a:Math.round(x.start*1000),b:Math.round(Math.min(P.total,x.end+.3)*1000)}),me=n=>n.v&&n.v.forEach(c=>pc.push({u:c.u}));
+  if(h)clip(h);l.forEach(n=>{if(n.x)clip(n.x);me(n);});
+  if(!pc.length)return say('Marque um trecho ou coloque um vídeo primeiro.','err');
+  if(pc.some(c=>!c.u)&&(!FILE||!APP.temVideo(FILE.size)))return say('Escolha o vídeo original primeiro, lá em cima.','err');
+  const miss=l.filter(n=>n.txt&&!n.v);
+  if(miss.length&&Date.now()-SURE>8000){SURE=Date.now();return say(`Sem vídeo: ${miss.slice(0,3).map(n=>n.name).join(', ')}${miss.length>3?` e mais ${miss.length-3}`:''}. Para montar assim mesmo, toque de novo em Montar.`,'err');}
+  SURE=0;const nm=clean(P.name)+'_react_completo.mp4';
+  work(async()=>{
+    try{
+      say('Preparando a montagem...');APP.montar(JSON.stringify(pc),+$('qual').value,nm);
+      for(;;){if(ABORT.signal.aborted){APP.cancelarMontagem();throw new DOMException('','AbortError');}const q=APP.montagem();if(q<0)throw appErr();if(q>=100)break;say(`Montando o vídeo completo: ${q}%. Deixe o app aberto.`);await new Promise(r=>setTimeout(r,500));}
+      say('Vídeo completo salvo na pasta '+pasta()+'.','ok');status('');
+    }catch(e){say(e.name==='AbortError'?'Montagem cancelada.':'Não montou: '+e.message,'err');throw e;}
+  });
+};
+$('qual').value=get('lvr_q')||'1080';$('qual').onchange=()=>put('lvr_q',$('qual').value);
+
 listProjs();if(!$('key').value)$('cfg').open=true;
 loadModels().catch(()=>{});
 </script>
