@@ -32,8 +32,8 @@ audio{width:100%;margin-top:10px}
 .dot{width:12px;height:12px;border-radius:50%;background:#555}.dot.on{background:#ff3b3b}
 #view{flex:1;overflow:hidden;position:relative;text-align:center;cursor:pointer}
 #now{max-width:15em;margin:3vh auto 0;font-weight:700;line-height:1.3;text-wrap:balance}
-#now .w{padding:0;cursor:inherit;transition:opacity .5s}
-#now.fade .w:not(.k){opacity:.13}#now.keys .w:not(.k){opacity:0}
+#now .w{padding:0;cursor:inherit;}
+#now .w{transition:opacity .25s}#now .w.said{opacity:.16}#now.keys .w:not(.k){opacity:0}
 #next{max-width:22em;margin:5vh auto 0;color:#8a8a8a;font-size:20px}
 #roll{max-width:15em;margin:0 auto;font-weight:700;line-height:1.45;will-change:transform}#roll div{margin-bottom:.7em}
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:var(--or);background:#000}
@@ -62,7 +62,7 @@ audio{width:100%;margin-top:10px}
   </div>
   <div class="card hide" id="bl">
     <h2>Gravar por blocos</h2>
-    <p class="small">Toque numa palavra para dar força nela. As palavras em laranja são as que ficam na tela.</p>
+    <p class="small">Toque numa palavra para dar força nela. As palavras em laranja são as que pedem mais força.</p>
     <div id="blocks"></div>
     <div class="row" style="border-top:1px solid var(--line);padding-top:14px"><button id="all">Baixar todos separados</button><button id="one">Baixar tudo em um arquivo só</button></div>
     <p id="dl" class="small" role="status"></p>
@@ -70,8 +70,9 @@ audio{width:100%;margin-top:10px}
   <div class="card">
     <h2>Ajustes</h2>
     <label for="mode" style="margin-top:0">Como o texto aparece</label>
-    <select id="mode"><option value="fade">Frase por frase, some quando começo a falar</option><option value="keys">Só as palavras principais, para falar do meu jeito</option><option value="full">Frase por frase, texto inteiro</option><option value="roll">Texto rolando, para quando eu fico calado</option></select>
+    <select id="mode"><option value="fade">Frase por frase, apaga cada palavra conforme eu falo</option><option value="keys">Só as palavras principais, para falar do meu jeito</option><option value="full">Frase por frase, texto inteiro</option><option value="roll">Texto rolando, para quando eu fico calado</option></select>
     <label for="size">Tamanho da letra</label><input id="size" type="range" min="26" max="72" value="44">
+    <label for="pace">Quando apagar as palavras: <span id="pacev"></span></label><input id="pace" type="range" min="60" max="140" step="5" value="100">
     <label for="gap">Tempo de silêncio para passar de frase: <span id="gapv"></span></label><input id="gap" type="range" min="3" max="15" value="6">
     <label for="speed">Velocidade do texto rolando</label><input id="speed" type="range" min="80" max="220" value="140">
     <label for="prev">Minha imagem enquanto gravo</label><select id="prev"><option value="small">Pequena, embaixo do texto</option><option value="big">Tela cheia, com o texto por cima</option><option value="no">Não mostrar</option></select>
@@ -81,7 +82,7 @@ audio{width:100%;margin-top:10px}
     <h2>Para não parecer que está lendo</h2>
     <p style="margin:0">Leia a frase com os olhos, respire e só depois fale. Fale como se contasse para um amigo. Se trocar uma palavra, siga em frente: isso deixa mais natural. Se travar, toque em <b>Errei</b> e repita só aquela frase. No vídeo, olhe para a câmera na hora de falar, não para a letra.</p>
   </div>
-  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.3</p>
+  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.4</p>
 </div>
 
 <div id="stage" class="hide">
@@ -387,6 +388,16 @@ async function finishV(s){
     return await Promise.all(o.map(async b=>new Blob([await b.arrayBuffer()],{type:'video/mp4'})));}
   catch(e){return raw;}
 }
+/* ritmo: conta as sílabas da frase e aprende a velocidade de quem fala */
+const syl=w=>{const c=w.toLowerCase(),d=(c.match(/\d/g)||[]).length;return Math.max(1,d*2+(c.match(/[aeiouáéíóúâêôãõàüy]+/g)||[]).length);};
+let RATE=Math.min(10,Math.max(3,+get('tpn_rate')||5.5));
+const total=p=>p.reduce((n,w)=>n+syl(w.t),0);
+const done=s=>s.voice/1000*RATE/total(s.b.p[s.k]); // 0 a 1: quanto da frase já foi dito
+function learn(s){const r=total(s.b.p[s.k])/(s.voice/1000);if(total(s.b.p[s.k])<4||done(s)>1.8)return;RATE=Math.min(10,Math.max(3,RATE+(Math.min(RATE*1.4,Math.max(RATE*.65,r))-RATE)*.5));put('tpn_rate',RATE.toFixed(2));}
+function wipe(s){
+  const p=s.b.p[s.k],el=$('now').children,said=s.voice/1000*RATE*$('pace').value/100-.6;let n=0;
+  for(let i=0;i<p.length;i++){n+=syl(p[i].t);if(said>=n&&i<p.length-1||done(s)>=1&&s.quiet>250)el[i].classList.add('said');}
+}
 function show(){
   const s=S,p=s.b.p[s.k],m=$('mode').value;s.voice=s.quiet=0;s.from=performance.now();
   $('now').className=m==='keys'?'keys':'';$('now').innerHTML=p.map(w=>`<span class="w ${w.k?'k':''}">${esc(w.t)}</span>`).join(' ');
@@ -395,13 +406,15 @@ function show(){
 function go(){const s=S;if(!s||!s.live||s.roll)return;if(s.k+1<s.b.p.length){s.k++;show();}else stop();}
 function tick(t){
   const s=S;if(!s)return;const dt=Math.min(200,t-s.last);s.last=t;let on=false;
-  if(s.an){const d=new Float32Array(2048);s.an.getFloatTimeDomainData(d);let q=0;for(const x of d)q+=x*x;const r=Math.sqrt(q/2048);$('lvl').firstChild.style.width=Math.min(100,r*500)+'%';if(!s.live)s.floor.push(r);on=r>s.thr;}
+  if(s.an){const d=new Float32Array(2048);s.an.getFloatTimeDomainData(d);let q=0;for(const x of d)q+=x*x;const r=Math.sqrt(q/2048);$('lvl').firstChild.style.width=Math.min(100,r*500)+'%';if(!s.live)s.floor.push(r);s.peak=Math.max(r,(s.peak||0)*Math.pow(.5,dt/4000));on=r>Math.max(s.thr,s.peak*.12);}
   if(s.live){
     $('clock').textContent=fmt((t-s.t0)/1000);
-    if(on){s.voice+=dt;s.quiet=0;s.lastV=t;}else s.quiet+=dt;
+    if(on){s.voice+=dt;s.quiet=0;s.lastV=t;}else{if(s.voice>0&&s.quiet<90)s.voice+=dt;s.quiet+=dt;}
     if(s.roll){if(!s.an||s.quiet<$('gap').value*100){const w=s.b.p.flat().length,h=$('roll').offsetHeight;s.y-=h/w*$('speed').value/60*dt/1000;$('roll').style.transform=`translateY(${s.y}px)`;}}
-    else if(s.an){const p=s.b.p[s.k];if(s.voice>250&&$('mode').value==='fade')$('now').classList.add('fade');
-      const g=$('gap').value*100;if(s.voice>p.length*400*.45&&s.quiet>(s.k+1<s.b.p.length?g:Math.max(1200,g)))go();}
+    else if(s.an){if($('mode').value==='fade')wipe(s);
+      const g=$('gap').value*100;const q=done(s),end=s.k+1<s.b.p.length?g:Math.max(1200,g);
+      // pausa no meio da frase: espera mais antes de virar
+      if(q>=.7&&s.quiet>end||q>=.4&&s.quiet>Math.max(1600,end*2)||q>=.2&&s.quiet>3000){learn(s);go();}}
   }
   if(S===s)requestAnimationFrame(tick);
 }
@@ -433,8 +446,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&S&&S.live)
 window.voltar=()=>{if(!S)return false;if(!S.end)leave(S);return true;};
 
 /* ajustes guardados */
-['mode','size','gap','speed','cam','prev'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
-function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';}gapv();
+['mode','size','gap','speed','cam','prev','pace'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
+function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';const q=+$('pace').value;$('pacev').textContent=q===100?'no meu ritmo':q>100?'mais cedo':'mais tarde';}gapv();
 (async()=>{$('txt').value=get('tpn_t')||'';await dbReady;try{B=JSON.parse(get('tpn_b')||'[]');}catch(e){B=[];}for(const b of B){const x=await db('readonly',o=>o.get(b.id));b.out=x?Array.isArray(x)?x:[x]:null;}draw();})();
 </script>
 </body>
