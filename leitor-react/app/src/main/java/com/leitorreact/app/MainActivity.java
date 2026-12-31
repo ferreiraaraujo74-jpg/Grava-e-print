@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     private final Handler principal = new Handler(Looper.getMainLooper());
     private final Montador montador = new Montador();
     private volatile int montagem;
-    private int vezMontagem;
+    private volatile int vezMontagem;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -303,20 +303,38 @@ public class MainActivity extends Activity {
                 return;
             }
             File temp = new File(getCacheDir(), "montagem.mp4");
-            principal.post(() -> {
-                final int vez = ++vezMontagem;
+            final File pasta = new File(getCacheDir(), "pecas");
+            final int vez = ++vezMontagem;
+            new Thread(() -> {
+                List<Montador.Peca> certas;
+                try {
+                    certas = Montador.preparar(MainActivity.this, l, pasta);
+                } catch (Exception e) {
+                    if (vez != vezMontagem) return;
+                    erro = "não consegui ler um dos vídeos (" + e.getMessage() + ")";
+                    montagem = -1;
+                    return;
+                }
+                principal.post(() -> comecarMontagem(certas, altura, nome, temp, pasta, vez));
+            }).start();
+        }
+
+        private void comecarMontagem(List<Montador.Peca> l, int altura, String nome, File temp, File pasta, int vez) {
+                if (vez != vezMontagem) return;
                 montador.cancelar();
                 temp.delete();
                 try {
                     montador.montar(MainActivity.this, l, altura, temp, new Montador.Aviso() {
                         @Override
                         public void pronto() {
+                            Montador.limpar(pasta);
                             montagem = 98;
                             new Thread(() -> guardar(temp, nome, vez)).start();
                         }
 
                         @Override
                         public void falhou(String motivo) {
+                            Montador.limpar(pasta);
                             temp.delete();
                             erro = motivo;
                             montagem = -1;
@@ -328,7 +346,6 @@ public class MainActivity extends Activity {
                     return;
                 }
                 acompanhar(vez);
-            });
         }
 
         private void acompanhar(int vez) {
@@ -365,6 +382,7 @@ public class MainActivity extends Activity {
                 vezMontagem++;
                 montador.cancelar();
                 new File(getCacheDir(), "montagem.mp4").delete();
+                Montador.limpar(new File(getCacheDir(), "pecas"));
             });
         }
 

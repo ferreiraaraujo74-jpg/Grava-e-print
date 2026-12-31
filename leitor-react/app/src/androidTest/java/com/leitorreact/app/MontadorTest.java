@@ -14,6 +14,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -32,7 +33,8 @@ public class MontadorTest {
     private void montar(String nome, Montador.Peca... pecas) throws Exception {
         CountDownLatch fim = new CountDownLatch(1);
         String[] erro = {""};
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> new Montador().montar(c, Arrays.asList(pecas), 720,
+        List<Montador.Peca> certas = Montador.preparar(c, Arrays.asList(pecas), new File(c.getCacheDir(), "pecas"));
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> new Montador().montar(c, certas, 720,
                 new File(c.getFilesDir(), "saida_" + nome + ".mp4"), new Montador.Aviso() {
                     @Override
                     public void pronto() {
