@@ -1,0 +1,41 @@
+name: Leitor de Vídeo React (gerar APK)
+
+on:
+  push:
+    branches: ["leitor-react"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      # Guarda a assinatura de teste, para uma versão nova instalar por cima da antiga
+      - uses: actions/cache@v4
+        with:
+          path: ~/assinatura
+          key: leitor-react-assinatura-v1
+      - name: Criar a assinatura, só na primeira vez
+        run: |
+          test -f ~/assinatura/lr.keystore && echo "assinatura guardada" && exit 0
+          mkdir -p ~/assinatura
+          keytool -genkeypair -keystore ~/assinatura/lr.keystore -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Leitor de Vídeo React"
+      - name: Compilar
+        working-directory: leitor-react
+        run: gradle --no-daemon assembleDebug -PvCode=${{ github.run_number }}
+      - name: Colocar o APK na página de downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp leitor-react/app/build/outputs/apk/debug/app-debug.apk LeitorReact.apk
+          gh release view leitor-react >/dev/null 2>&1 || gh release create leitor-react --target "$GITHUB_SHA" --latest=false --title "Leitor de Vídeo React" \
+            --notes "Lê o vídeo, monta o roteiro de react e corta os trechos para Android 10 ou superior. Baixe o LeitorReact.apk, abra e permita instalar apps desconhecidos."
+          gh release upload leitor-react LeitorReact.apk --clobber

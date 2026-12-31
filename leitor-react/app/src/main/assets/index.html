@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leitor de Vídeo React 2.2</title>
+<style>
+:root{--bg:#0d0d0d;--card:#1a1a1a;--line:#333;--txt:#f2f2f2;--mut:#ababab;--or:#ff7a00;--or2:#ffb066;--ok:#3ecf6e;--err:#ff7070}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,Roboto,sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:16px 16px 60px}
+h1{font-size:23px;margin:4px 0 14px}h1 span{color:var(--or)}
+h2{font-size:18px;margin:0 0 10px;color:var(--or2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.card.off{opacity:.55}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+input[type=password],input[type=text],select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#111;color:var(--txt);font:inherit}
+textarea{min-height:84px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{border:1px solid transparent;border-radius:10px;padding:11px 14px;min-height:44px;font:600 15px system-ui,Roboto,sans-serif;background:#2c2c2c;color:var(--txt);cursor:pointer}
+button.main{background:var(--or);color:#111;width:100%;font-size:18px;padding:15px}
+button.on{border-color:var(--or);color:var(--or2)}
+button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--or2);outline-offset:2px}
+.file{display:block;border:2px dashed #555;border-radius:12px;padding:20px;text-align:center;color:var(--mut);cursor:pointer;margin:0;overflow-wrap:anywhere}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file b{color:var(--txt)}
+.small{font-size:14px;color:var(--mut)}a{color:var(--or2)}
+#status{white-space:pre-wrap;margin-top:10px}.ok{color:var(--ok)}.err{color:var(--err)}
+.bar{height:8px;background:#111;border-radius:6px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--or)}
+.hide{display:none!important}
+.time{color:var(--or2);font-weight:700;font-variant-numeric:tabular-nums}
+.score{background:var(--or);color:#111;border-radius:6px;padding:1px 8px;font-weight:800;font-size:14px}
+.quote{margin:8px 0;overflow-wrap:anywhere}
+.use{display:flex;align-items:center;gap:8px;margin:0;color:var(--txt);font-size:16px;font-weight:700;flex:1;min-width:160px}
+.use input{width:22px;height:22px;accent-color:var(--or)}
+.adj button{padding:8px 11px;font-size:14px}
+#player{position:sticky;top:0;z-index:5;background:#000;padding:6px;border-radius:0 0 12px 12px;margin-bottom:12px}
+#player video{width:100%;max-height:34vh;display:block;background:#000}
+.meter{height:14px;border-radius:7px;overflow:hidden;background:#111;display:flex;margin:8px 0}
+.meter .y{background:var(--or)}.meter .o{background:#777}
+.ln{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);align-items:flex-start}
+.ln p{margin:0;flex:1;overflow-wrap:anywhere}.ln button{padding:6px 10px;font-size:14px}
+.ad{color:var(--err);font-weight:700}
+.btn{background:var(--or);color:#111;font-weight:700;text-decoration:none;border-radius:10px;padding:11px 16px}
+.proj{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.proj span{flex:1;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Leitor de Vídeo <span>React</span></h1>
+
+<details class="card" id="cfg"><summary><b>Chave do Gemini</b> <span id="keyState" class="small"></span></summary>
+  <label for="key">Cole aqui a sua chave</label>
+  <input id="key" type="password" autocomplete="off">
+  <div class="row" style="margin-top:8px"><button id="saveKey">Salvar chave</button><button id="showKey">Mostrar</button></div>
+  <p class="small">Pegue grátis em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Ela fica só neste aparelho.</p>
+  <label for="model">Modelo de IA</label>
+  <select id="model"><option value="auto">Automático (troca sozinho se der erro)</option></select>
+</details>
+
+<div class="card">
+  <h2>Vídeo original</h2>
+  <label class="file"><input id="video" type="file" accept="video/*"><span id="fname"><b>Toque para escolher o vídeo</b></span></label>
+  <label for="dur">Duração do seu react</label>
+  <select id="dur"><option value="3">3 minutos</option><option value="8">8 minutos</option><option value="15" selected>15 minutos</option></select>
+  <div style="margin-top:12px"><button id="go" class="main">Analisar e montar roteiro</button></div>
+  <div class="row" style="margin-top:8px"><button id="manual">Só cortar trechos, sem IA</button><button id="cancel" class="hide">Cancelar</button></div>
+  <div id="status" class="small" role="status"></div>
+  <div class="bar hide" id="barw"><i id="bar"></i></div>
+</div>
+
+<div id="player" class="hide"><video id="v" playsinline controls></video></div>
+
+<div id="out" class="hide">
+  <div class="card">
+    <h2>Tempo do react</h2>
+    <div id="meter"></div>
+    <div class="row">
+      <button id="copyScript">Copiar roteiro</button>
+      <button id="dlAll">Baixar trechos separados</button>
+      <button id="dlOne">Baixar todos em um vídeo só</button>
+      <button id="redo">Refazer só o roteiro</button>
+    </div>
+    <p class="small" id="cutMsg" role="status"></p><div id="ready"></div>
+  </div>
+  <div class="row" style="margin-bottom:12px"><button id="tabS" class="on">Roteiro</button><button id="tabT">Transcrição</button></div>
+  <div id="script">
+    <div id="titles"></div>
+    <label for="order">Mostrar trechos</label>
+    <select id="order" style="margin-bottom:12px"><option value="s">Na ordem do roteiro</option><option value="v">Na ordem do vídeo original</option><option value="n">Pela nota mais alta</option></select>
+    <div id="items"></div>
+    <div class="card"><h2>Adicionar trecho na mão</h2>
+      <div class="row"><input id="ms" type="text" placeholder="Início 01:20" aria-label="Início" style="flex:1;min-width:110px"><input id="me" type="text" placeholder="Fim 01:55" aria-label="Fim" style="flex:1;min-width:110px"><button id="addM">Adicionar</button></div>
+    </div>
+  </div>
+  <div id="trans" class="card hide"></div>
+</div>
+
+<div class="card"><h2>Projetos salvos</h2><div id="projs"></div>
+  <div class="row" style="margin-top:10px"><button id="exp">Salvar projeto em arquivo</button><label class="file" style="padding:11px 14px;border-width:1px"><input id="imp" type="file" accept=".json,application/json"><b>Abrir projeto</b></label></div>
+  <p class="small" id="storeMsg"></p>
+</div>
+<p class="small" style="text-align:center">Leitor de Vídeo React · versão 2.2</p>
+</div>
+
+<script>
+'use strict';
+const API='https://generativelanguage.googleapis.com';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const fmt=t=>{t=Math.max(0,Math.round(t));const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return(h?h+':':'')+pad(m)+':'+pad(s);};
+function toSec(x){if(typeof x==='number')return x;const p=String(x??'').trim().replace(',','.').split(':').map(Number);if(!p.length||p.some(isNaN)||String(x??'').trim()==='')return NaN;return p.reduce((a,b)=>a*60+b,0);}
+const words=s=>(String(s||'').match(/\S+/g)||[]).length;
+const WPS=2.5; // palavras por segundo falando
+class AppError extends Error{constructor(m,code){super(m);this.code=code;}}
+
+/* ===== armazenamento ===== */
+let STORE_OK=true;
+function put(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}
+function get(k){try{return localStorage.getItem(k)||'';}catch(e){return'';}}
+STORE_OK=put('lvr_test','1');
+if(!STORE_OK)$('storeMsg').textContent='Neste modo o navegador não deixa guardar nada. Use "Salvar projeto em arquivo" antes de fechar.';
+let P=null,FILE=null,MP4=null,URLV=null;
+function projs(){try{return JSON.parse(get('lvr_projs')||'[]');}catch(e){return[];}}
+function save(){
+  if(!P)return;P.at=Date.now();
+  let l=[P,...projs().filter(x=>x.id!==P.id)].slice(0,10);
+  while(l.length&&!put('lvr_projs',JSON.stringify(l))){if(l.length===1){if(STORE_OK)$('storeMsg').textContent='Não consegui guardar aqui. Use "Salvar projeto em arquivo".';break;}l.pop();}
+  listProjs();
+}
+function listProjs(){
+  const l=projs();
+  $('projs').innerHTML=l.map(p=>`<div class="proj"><span>${esc(p.name)}<br><span class="small">${new Date(p.at).toLocaleString('pt-BR')}</span></span><button data-open="${esc(p.id)}">Abrir</button><button data-del="${esc(p.id)}">Apagar</button></div>`).join('')||'<p class="small">Nenhum ainda. Cada vídeo analisado fica guardado aqui.</p>';
+}
+$('projs').onclick=e=>{
+  const b=e.target.closest('button');if(!b||BUSY)return;
+  if(b.dataset.open){P=projs().find(x=>x.id===b.dataset.open);openProject();}
+  if(b.dataset.del){
+    if(b.dataset.sure){put('lvr_projs',JSON.stringify(projs().filter(x=>x.id!==b.dataset.del)));if(P&&P.id===b.dataset.del){P=null;$('out').classList.add('hide');}listProjs();}
+    else{b.dataset.sure=1;b.textContent='Apagar mesmo?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='Apagar';}},4000);}
+  }
+};
+function openProject(){
+  clearReady();
+  $('dur').value=String(P.dur||15);
+  if(P.items)render();else $('out').classList.add('hide');
+  const same=FILE&&FILE.name===P.name&&FILE.size===P.size;
+  if(!same){FILE=null;MP4=null;$('video').value='';$('fname').innerHTML='<b>Escolha de novo o vídeo:</b><br>'+esc(P.name);closePlayer();}
+  status(same?'Projeto aberto.':'Projeto aberto. Para ver e cortar os trechos, escolha o mesmo vídeo de novo.','ok');
+}
+$('exp').onclick=async()=>{
+  if(!P)return status('Ainda não tem projeto para salvar.','err');if(BUSY)return;
+  const b=new Blob([JSON.stringify(P)],{type:'application/json'}),n=clean(P.name)+'_projeto.json';if(!APP)return download(b,n);
+  ABORT=null;try{await saveApp(b,n);$('storeMsg').textContent='Projeto salvo em Downloads > Leitor React.';}catch(e){$('storeMsg').textContent='Projeto: '+e.message;}
+};
+$('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f||BUSY)return;try{const j=JSON.parse(await f.text());if(!j.id||!Array.isArray(j.parts))throw 0;P=j;save();openProject();}catch(e){status('Esse arquivo não é um projeto do Leitor.','err');}};
+
+/* ===== tela ===== */
+let BUSY=false,ABORT=null,WAKE=null;
+function status(m,c=''){$('status').className='small '+c;$('status').textContent=m;}
+function progress(p){$('barw').classList.toggle('hide',p==null);if(p!=null)$('bar').style.width=Math.round(p*100)+'%';}
+async function busy(on){
+  BUSY=on;['go','manual','redo','dlAll','dlOne','video'].forEach(i=>$(i).disabled=on);
+  $('cancel').classList.toggle('hide',!on);
+  if(on){ABORT=new AbortController();try{WAKE=await navigator.wakeLock.request('screen');}catch(e){}}
+  else{progress(null);try{WAKE&&WAKE.release();}catch(e){}WAKE=null;}
+}
+$('cancel').onclick=()=>ABORT&&ABORT.abort();
+const sleep=ms=>new Promise((r,j)=>{const t=setTimeout(r,ms);if(ABORT)ABORT.signal.addEventListener('abort',()=>{clearTimeout(t);j(new DOMException('','AbortError'));},{once:true});});
+function clean(s){return String(s||'').replace(/\.[a-z0-9]{2,4}$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w -]/g,'').trim().replace(/\s+/g,'_').slice(0,40)||'video';}
+const APP=window.App||null; // só existe no aplicativo instalado
+async function saveApp(b,n,tick){
+  let ok=APP.comecar(n,b.type);
+  for(let i=0;ok&&i<b.size;i+=1500000){if(ABORT&&ABORT.signal.aborted){APP.cancelar();throw new DOMException('','AbortError');}
+    const u=await new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>j(f.error);f.readAsDataURL(b.slice(i,i+1500000));});ok=APP.pedaco(u.slice(u.indexOf(',')+1));if(tick)tick(Math.min(1,(i+1500000)/b.size));}
+  if(!ok||!APP.terminar())throw new AppError('não consegui salvar. Veja se tem espaço livre no aparelho.');
+}
+function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000);}
+
+$('video').onchange=async()=>{
+  const f=$('video').files[0];if(!f)return;
+  FILE=f;MP4=null;closePlayer();
+  $('fname').innerHTML=`<b>${esc(f.name)}</b><br>${(f.size/1048576).toFixed(1)} MB`;
+  if(P&&!(P.name===f.name&&P.size===f.size)){
+    const old=projs().find(x=>x.name===f.name&&x.size===f.size);
+    P=old||null;if(P){openProject();status('Esse vídeo já tem projeto guardado. Abri ele para você.','ok');}else{$('out').classList.add('hide');status('');}
+  }else if(!P){const old=projs().find(x=>x.name===f.name&&x.size===f.size);if(old){P=old;openProject();status('Esse vídeo já tem projeto guardado. Abri ele para você.','ok');}}
+};
+function closePlayer(){$('player').classList.add('hide');$('v').pause();$('v').removeAttribute('src');$('v').load();if(URLV)URL.revokeObjectURL(URLV);URLV=null;}
+let STOPAT=null;
+async function loadV(){
+  if(!FILE)throw new AppError('Escolha o vídeo original primeiro.');
+  const v=$('v');
+  if(!URLV){URLV=URL.createObjectURL(FILE);v.src=URLV;}
+  if(v.readyState<1)await new Promise((r,j)=>{v.addEventListener('loadedmetadata',r,{once:true});v.addEventListener('error',()=>j(new AppError('Este navegador não conseguiu abrir esse vídeo.')),{once:true});});
+  return v;
+}
+async function preview(a,b){
+  try{const v=await loadV();$('player').classList.remove('hide');STOPAT=b;v.currentTime=a;await v.play();}
+  catch(e){if(e.name!=='AbortError')status(e.message||'Não consegui tocar o vídeo.','err');}
+}
+$('v').ontimeupdate=()=>{if(STOPAT!=null&&$('v').currentTime>=STOPAT){$('v').pause();STOPAT=null;}};
+
+/* ===== leitor e cortador de MP4 (copia sem perder qualidade) ===== */
+const cc=(d,o)=>String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3));
+const u64=(d,o)=>d.getUint32(o)*4294967296+d.getUint32(o+4);
+function boxes(d,s,e){const r=[];while(s+8<=e){let n=d.getUint32(s),h=8;const t=cc(d,s+4);if(n===1){n=u64(d,s+8);h=16;}else if(n===0)n=e-s;if(n<h||s+n>e)break;r.push({t,s,b:s+h,e:s+n});s+=n;}return r;}
+async function openMp4(file){
+  let pos=0,moov=null,ftyp=null;
+  while(pos+8<=file.size){
+    const d=new DataView(await file.slice(pos,pos+16).arrayBuffer());let n=d.getUint32(0);const t=cc(d,4);
+    if(n===1)n=u64(d,8);else if(n===0)n=file.size-pos;
+    if(n<8||!/^[\w ©-]{4}$/.test(t))break;
+    if(t==='ftyp')ftyp=new Uint8Array(await file.slice(pos,pos+n).arrayBuffer());
+    if(t==='moov')moov=await file.slice(pos,pos+n).arrayBuffer();
+    if(t==='moof')throw new AppError('mp4 fragmentado');
+    pos+=n;if(moov&&ftyp)break;
+  }
+  if(!moov)throw new AppError('não é mp4');
+  const d=new DataView(moov),U=(a,b)=>new Uint8Array(moov.slice(a,b)),top=boxes(d,0,moov.byteLength)[0],kids=boxes(d,top.b,top.e);
+  if(kids.some(k=>k.t==='mvex'))throw new AppError('mp4 fragmentado');
+  const mv=kids.find(k=>k.t==='mvhd'),mts=d.getUint32(mv.b+(d.getUint8(mv.b)?20:12));
+  const out={ftyp:ftyp||U(0,0),video:null,audio:null};
+  for(const k of kids.filter(k=>k.t==='trak')){
+    const c=boxes(d,k.b,k.e),f=(l,t)=>l.find(x=>x.t===t),mdia=boxes(d,f(c,'mdia').b,f(c,'mdia').e);
+    const hd=f(mdia,'hdlr'),kind=cc(d,hd.b+8);
+    if(kind!=='vide'&&kind!=='soun')continue;
+    const key=kind==='vide'?'video':'audio';if(out[key])continue;
+    const md=f(mdia,'mdhd'),ts=d.getUint32(md.b+(d.getUint8(md.b)?20:12));
+    const minf=boxes(d,f(mdia,'minf').b,f(mdia,'minf').e),st=boxes(d,f(minf,'stbl').b,f(minf,'stbl').e);
+    const sz=f(st,'stsz');if(!sz)throw new AppError('mp4 sem tabela');
+    const fix=d.getUint32(sz.b+4),n=d.getUint32(sz.b+8);if(!n)continue;
+    const size=new Uint32Array(n),dts=new Float64Array(n+1),cts=new Int32Array(n),off=new Float64Array(n),sync=new Uint8Array(n);
+    for(let i=0;i<n;i++)size[i]=fix||d.getUint32(sz.b+12+4*i);
+    let b=f(st,'stts').b,i=0,t=0;
+    for(let q=d.getUint32(b+4),j=0;j<q;j++){const c=d.getUint32(b+8+8*j),x=d.getUint32(b+12+8*j);for(let z=0;z<c&&i<n;z++){dts[i++]=t;t+=x;}}
+    dts[n]=t;
+    const ct=f(st,'ctts');if(ct){i=0;for(let q=d.getUint32(ct.b+4),j=0;j<q;j++){const c=d.getUint32(ct.b+8+8*j),x=d.getInt32(ct.b+12+8*j);for(let z=0;z<c&&i<n;z++)cts[i++]=x;}}
+    const ss=f(st,'stss');if(ss){for(let q=d.getUint32(ss.b+4),j=0;j<q;j++)sync[d.getUint32(ss.b+8+4*j)-1]=1;}else sync.fill(1);
+    const co=f(st,'stco'),c6=f(st,'co64'),cb=(co||c6).b,cn=d.getUint32(cb+4),sc=f(st,'stsc').b,sn=d.getUint32(sc+4);
+    i=0;for(let j=0;j<sn;j++){const a=d.getUint32(sc+8+12*j),per=d.getUint32(sc+12+12*j),z=j+1<sn?d.getUint32(sc+20+12*j):cn+1;
+      for(let c=a;c<z;c++){let o=co?d.getUint32(cb+8+4*(c-1)):u64(d,cb+8+8*(c-1));for(let q=0;q<per&&i<n;q++){off[i]=o;o+=size[i++];}}}
+    // correção de início (edit list)
+    let shift=0;const ed=f(c,'edts');
+    if(ed){const el=boxes(d,ed.b,ed.e).find(x=>x.t==='elst');if(el){const v1=d.getUint8(el.b),q=d.getUint32(el.b+4),w=v1?20:12;let empty=0;
+      for(let j=0;j<q;j++){const o=el.b+8+w*j,du=v1?u64(d,o):d.getUint32(o),neg=v1?d.getInt32(o+8):d.getInt32(o+4),mt=v1?u64(d,o+8):neg;if(neg===-1)empty+=du/mts;else{shift=empty-mt/ts;break;}}}}
+    const tk=f(c,'tkhd'),sd=f(st,'stsd');
+    out[key]={ts,n,size,dts,cts,off,sync,shift,tkEnd:U(tk.e-60,tk.e),hdlr:U(hd.s,hd.e),lang:U(md.e-4,md.e),stsd:U(sd.s,sd.e),mhead:minf.filter(x=>x.t!=='stbl').map(x=>U(x.s,x.e)),pres(i){return(dts[i]+cts[i])/ts+shift;}};
+  }
+  if(!out.video)throw new AppError('sem imagem');
+  out.dur=out.video.dts[out.video.n]/out.video.ts;
+  return out;
+}
+const u32=(...a)=>{const r=new Uint8Array(a.length*4),d=new DataView(r.buffer);a.forEach((x,i)=>d.setUint32(i*4,x>>>0));return r;};
+function join(a){let n=0;a.forEach(x=>n+=x.length);const r=new Uint8Array(n);n=0;a.forEach(x=>{r.set(x,n);n+=x.length;});return r;}
+const box=(t,...p)=>{const b=join(p);return join([u32(b.length+8),new TextEncoder().encode(t),b]);};
+const rle=a=>{const r=[];let c=0;for(let i=0;i<a.length;i++){c++;if(a[i+1]!==a[i]){r.push(c,a[i]);c=0;}}return r;};
+// lê os pedaços do vídeo para a memória: no Android, o Chrome não consegue baixar direto do arquivo original
+async function solid(file,parts,tick){
+  const out=[],W=8<<20;let i=0,sum=0,tot=parts.reduce((n,p)=>n+p[1]-p[0],0)||1;
+  while(i<parts.length){
+    if(ABORT&&ABORT.signal.aborted)throw new DOMException('','AbortError');
+    const lo=parts[i][0];let j=i,hi=lo;while(j<parts.length&&parts[j][0]>=lo&&parts[j][1]-lo<=W){hi=Math.max(hi,parts[j][1]);j++;}
+    if(j===i){hi=parts[i][1];j=i+1;}
+    let buf;try{buf=new Uint8Array(await file.slice(lo,hi).arrayBuffer());}catch(e){throw new AppError('o Chrome perdeu o acesso ao vídeo original. Escolha o vídeo de novo e repita.');}
+    if(buf.length!==hi-lo)throw new AppError('o vídeo original mudou ou está incompleto. Escolha ele de novo.');
+    let n=0;for(let q=i;q<j;q++)n+=parts[q][1]-parts[q][0];const c=new Uint8Array(n);n=0;
+    for(;i<j;i++){const x=buf.subarray(parts[i][0]-lo,parts[i][1]-lo);c.set(x,n);n+=x.length;}
+    out.push(new Blob([c]));sum+=n;if(tick)tick(sum/tot);
+  }
+  return out;
+}
+async function cutMp4(file,m,ranges,tick){
+  const V=m.video,A=m.audio,vs=[],as=[];let base=0,D=0;
+  const segs=ranges.map(([a,b])=>{
+    let k=0;for(let i=0;i<V.n;i++){if(V.sync[i]){if(V.pres(i)<=a+0.01)k=i;else break;}}
+    let n=k+1,hi=V.pres(k);while(n<V.n&&V.pres(n-1)<b){hi=Math.max(hi,V.pres(n));n++;}
+    // termina num ponto em que nenhum quadro fica faltando
+    for(;n<V.n;n++){let lo=Infinity;for(let q=n;q<Math.min(V.n,n+20);q++)lo=Math.min(lo,V.pres(q));if(hi<lo)break;hi=Math.max(hi,V.pres(n));}
+    D=Math.max(D,V.cts[k]);return{k,n};
+  });
+  let vi=0,ai=0,aT=0;const chunks=[];
+  for(const {k,n} of segs){
+    const p0=V.dts[k]+V.cts[k],keep=[];let end=0;
+    for(let i=k;i<n;i++){const p=V.dts[i]+V.cts[i];if(p>=p0){keep.push(i);end=Math.max(end,p-p0+(V.dts[i+1]-V.dts[i]));}}
+    for(const i of keep)vs.push({i,d:base+V.dts[i]-V.dts[k],c:V.cts[i]-V.cts[k]});
+    const start=V.pres(k);base+=end;
+    if(A){
+      let x=0,lo=0,h=A.n;while(lo<h){x=(lo+h)>>1;if(A.pres(x)<start-0.012)lo=x+1;else h=x;}
+      for(let i=lo;i<A.n&&(aT+(A.dts[i+1]-A.dts[i])/2)/A.ts<base/V.ts;i++){const du=A.dts[i+1]-A.dts[i];as.push({i,d:aT,du});aT+=du;}
+      // áudio mais curto que o vídeo: estica o último para manter a sincronia
+      const falta=Math.round(base/V.ts*A.ts)-aT;if(as.length&&falta>A.ts*0.05){as[as.length-1].du+=falta;aT+=falta;}
+    }
+  }
+  vs.forEach((s,i)=>{s.du=(i+1<vs.length?vs[i+1].d:base)-s.d;s.c+=D;});
+  const parts=[];let run=null,size=0;const vc=[],ac=[];
+  const add=(T,list,from,to,tab)=>{if(from>=to)return;tab.push({at:size,n:to-from});for(let q=from;q<to;q++){const i=list[q].i,o=T.off[i],z=T.size[i];if(run&&run[1]===o)run[1]=o+z;else{run=[o,o+z];parts.push(run);}size+=z;}};
+  while(vi<vs.length||ai<as.length){
+    const lim=vi<vs.length?vs[vi].d/V.ts+1:Infinity;
+    let a=vi;while(vi<vs.length&&vs[vi].d/V.ts<lim)vi++;add(V,vs,a,vi,vc);
+    if(A){a=ai;while(ai<as.length&&as[ai].d/A.ts<lim)ai++;add(A,as,a,ai,ac);}
+  }
+  if(size>4e9)throw new AppError('O resultado ficou grande demais (mais de 4 GB).');
+  const ID=[0x10000,0,0,0,0x10000,0,0,0,0x40000000];
+  const trak=(T,list,tab,id,du,media,head)=>{
+    const durT=Math.round(du),mov=Math.round(du/T.ts*V.ts),sc=[];tab.forEach((c,i)=>{if(!i||tab[i-1].n!==c.n)sc.push(i+1,c.n,1);});
+    const st=rle(list.map(s=>s.du)),cs=list.map(s=>s.c||0),sy=[];list.forEach((s,i)=>T.sync[s.i]&&sy.push(i+1));
+    const t=[T.stsd,box('stts',u32(0,st.length/2,...st))];
+    if(cs.some(x=>x)){const r=rle(cs);t.push(box('ctts',u32(cs.some(x=>x<0)?0x1000000:0,r.length/2,...r)));}
+    if(sy.length<list.length)t.push(box('stss',arr(0,sy)));
+    t.push(box('stsc',u32(0,sc.length/3,...sc)),box('stsz',arr2(list.map(s=>T.size[s.i]))),box('stco',arr(0,tab.map(c=>c.at+head))));
+    return box('trak',box('tkhd',u32(3,0,0,id,0,mov),T.tkEnd),box('edts',box('elst',u32(0,1,mov,media,0x10000))),
+      box('mdia',box('mdhd',u32(0,0,0,T.ts,durT),T.lang),T.hdlr,box('minf',...T.mhead,box('stbl',...t))));
+  };
+  const arr=(v,l)=>{const r=new Uint8Array(8+4*l.length),d=new DataView(r.buffer);d.setUint32(0,v);d.setUint32(4,l.length);l.forEach((x,i)=>d.setUint32(8+4*i,x));return r;};
+  const arr2=l=>{const r=new Uint8Array(12+4*l.length),d=new DataView(r.buffer);d.setUint32(8,l.length);l.forEach((x,i)=>d.setUint32(12+4*i,x));return r;};
+  const make=head=>box('moov',box('mvhd',u32(0,0,0,V.ts,Math.round(base),0x10000,0x1000000,0,0,...ID,0,0,0,0,0,0,3)),trak(V,vs,vc,1,base,D,head),...(as.length?[trak(A,as,ac,2,aT,0,head)]:[]));
+  const head=m.ftyp.length+make(0).length+8;
+  return new Blob([m.ftyp,make(head),u32(size+8),'mdat',...await solid(file,parts,tick)],{type:'video/mp4'});
+}
+/* áudio em AAC puro, pequeno, para a IA ouvir */
+function aacCfg(T){
+  const s=T.stsd;if(String.fromCharCode(...s.slice(20,24))!=='mp4a')return null;
+  let p=-1;for(let i=24;i<s.length-4;i++)if(s[i]===0x65&&s[i+1]===0x73&&s[i+2]===0x64&&s[i+3]===0x73){p=i+8;break;}
+  if(p<0)return null;
+  for(let i=p;i<s.length-4;i++){if(s[i]!==5)continue;let q=i+1,l=0,c=0;do{l=l<<7|s[q]&127;c++;}while(s[q++]&128&&c<4);if(l<2||q+l>s.length)continue;
+    const a=s[q]<<8|s[q+1],o=a>>11,f=a>>7&15,ch=a>>3&15;if((o===2||o===5||o===29)&&f<13&&ch>0&&ch<8)return{f,ch};}
+  return null;
+}
+async function aacPart(file,A,c,a,b){
+  let i=0;while(i<A.n&&A.pres(i)<a)i++;const out=[],i0=i;while(i<A.n&&A.pres(i)<b)i++;
+  let q=i0;while(q<i){ // lê em blocos
+    let z=q,lo=A.off[q],hi=lo;while(z<i&&A.off[z]>=lo&&A.off[z]+A.size[z]-lo<4e6){hi=Math.max(hi,A.off[z]+A.size[z]);z++;}
+    if(z===q){z++;hi=lo+A.size[q];}
+    const buf=new Uint8Array(await file.slice(lo,hi).arrayBuffer());
+    for(;q<z;q++){const n=A.size[q]+7;out.push(new Uint8Array([0xff,0xf1,1<<6|c.f<<2|c.ch>>2,(c.ch&3)<<6|n>>11,n>>3&255,(n&7)<<5|31,0xfc]),buf.slice(A.off[q]-lo,A.off[q]-lo+A.size[q]));}
+  }
+  return new Blob(out,{type:'audio/aac'});
+}
+
+/* ===== Gemini ===== */
+let MODELS=[],GOOD=null;
+const hdr=()=>({'x-goog-api-key':$('key').value.trim()});
+async function api(path,opt={}){
+  let r;try{r=await fetch(API+path,{...opt,headers:{...hdr(),...(opt.headers||{})},signal:ABORT?ABORT.signal:undefined});}
+  catch(e){if(e.name==='AbortError')throw e;throw new AppError('Sem conexão com o Google. Confira a internet.',-1);}
+  if(!r.ok){let m='Erro '+r.status;try{const j=await r.json();if(j.error&&j.error.message)m+=': '+j.error.message;}catch(e){}throw new AppError(m,r.status);}
+  return r;
+}
+const ver=n=>parseFloat((n.match(/(\d+(?:\.\d+)?)/)||[0,0])[1]);
+async function loadModels(){
+  $('keyState').textContent=$('key').value.trim()?'(salva)':'(falta colocar)';
+  if(!$('key').value.trim())return;
+  const j=await(await api('/v1beta/models?pageSize=200')).json();
+  MODELS=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>({n:m.name.replace('models/',''),out:m.outputTokenLimit||8192}))
+    .filter(m=>/flash/.test(m.n)&&!/(image|tts|live|audio|embed|exp|8b|robot|computer|transcribe)/.test(m.n))
+    .sort((a,b)=>/lite/.test(a.n)-/lite/.test(b.n)||ver(b.n)-ver(a.n)||/preview/.test(a.n)-/preview/.test(b.n)||a.n.length-b.n.length);
+  const cur=get('gemini_model')||'auto';
+  $('model').innerHTML='<option value="auto">Automático (troca sozinho se der erro)</option>'+MODELS.map(m=>`<option>${esc(m.n)}</option>`).join('');
+  $('model').value=MODELS.some(m=>m.n===cur)?cur:'auto';
+}
+$('key').value=get('gemini_key');
+$('saveKey').onclick=async()=>{const ok=put('gemini_key',$('key').value.trim());try{await loadModels();status(ok?'Chave salva neste aparelho.':'Chave aceita, mas este modo do navegador não guarda. Vai precisar colar de novo da próxima vez.','ok');}catch(e){status(explain(e),'err');}};
+$('showKey').onclick=()=>{const k=$('key'),h=k.type==='password';k.type=h?'text':'password';$('showKey').textContent=h?'Esconder':'Mostrar';};
+$('model').onchange=()=>put('gemini_model',$('model').value);
+
+const T=(type,x)=>({type,...x}),STR=T('STRING'),INT=T('INTEGER');
+const obj=p=>T('OBJECT',{properties:p,required:Object.keys(p)}),list=i=>T('ARRAY',{items:i});
+async function ask(parts,schema,label){
+  if(!MODELS.length)await loadModels();
+  let l=$('model').value!=='auto'?MODELS.filter(m=>m.n===$('model').value):MODELS.slice();
+  if(GOOD)l.sort((a,b)=>(b.n===GOOD)-(a.n===GOOD));
+  l=l.slice(0,5);let last=null;
+  for(const m of l)for(let t=1;t<=2;t++){
+    status(`${label}\nModelo: ${m.n}${t>1?' (segunda tentativa)':''}`);
+    try{
+      const j=await(await api(`/v1beta/models/${m.n}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',responseSchema:schema,temperature:0.4,maxOutputTokens:Math.min(65536,m.out)}})})).json();
+      const c=(j.candidates||[])[0]||{},x=((c.content||{}).parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('');
+      if(c.finishReason==='MAX_TOKENS')throw new AppError('Resposta cortada','cut');
+      if(!x)throw new AppError('A IA não respondeu'+(c.finishReason?' ('+c.finishReason+')':'')+'.','empty');
+      let r;try{r=JSON.parse(x);}catch(e){throw new AppError('Resposta cortada','cut');}
+      GOOD=m.n;return r;
+    }catch(e){
+      if(e.name==='AbortError'||e.code==='cut'||e.code===-1)throw e;
+      if(e.code===401||/API.?key/i.test(e.message))throw e;
+      last=e;
+      if([500,502,503,504].includes(e.code)&&t===1){await sleep(5000);continue;}
+      break; // próximo modelo
+    }
+  }
+  throw last||new AppError('Nenhum modelo disponível para essa chave.');
+}
+function explain(e){
+  if(e.name==='AbortError')return'Cancelado. O que já foi feito está guardado.';
+  const m=e.message||String(e);
+  if(e.code===429)return'O limite grátis da chave acabou por agora. O que já foi transcrito está guardado: espere e toque em Analisar de novo que ele continua de onde parou.\n'+m;
+  if(e.code>=500)return'O Google está sobrecarregado agora. Espere uns minutos e toque em Analisar de novo que ele continua de onde parou.\n'+m;
+  if(e.code===401||/API.?key/i.test(m))return'A chave não foi aceita. Confira se copiou ela inteira.\n'+m;
+  return m;
+}
+const b64=b=>new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.onerror=()=>j(new AppError('Não consegui ler o vídeo.'));f.readAsDataURL(b);});
+async function uploadVideo(){
+  if(P.up&&Date.now()-P.up.at<40*3600e3){try{const f=await(await api('/v1beta/'+P.up.name)).json();if(f.state==='ACTIVE')return P.up;}catch(e){if(e.name==='AbortError')throw e;}}
+  status('Enviando o vídeo para o Google...');progress(0);
+  const mime=FILE.type||'video/mp4';
+  const r=await api('/upload/v1beta/files',{method:'POST',headers:{'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':String(FILE.size),'X-Goog-Upload-Header-Content-Type':mime,'Content-Type':'application/json'},body:JSON.stringify({file:{display_name:'video'}})});
+  const url=r.headers.get('x-goog-upload-url');if(!url)throw new AppError('O Google não liberou o envio. Tente de novo.');
+  let f=await new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST',url);x.setRequestHeader('X-Goog-Upload-Offset','0');x.setRequestHeader('X-Goog-Upload-Command','upload, finalize');x.upload.onprogress=e=>e.lengthComputable&&progress(e.loaded/e.total);x.onload=()=>{try{x.status<300?res(JSON.parse(x.responseText).file):rej(new AppError('Erro '+x.status+' ao enviar',x.status));}catch(e){rej(e);}};x.onerror=()=>rej(new AppError('A internet caiu no envio. Tente de novo.',-1));ABORT.signal.addEventListener('abort',()=>{x.abort();rej(new DOMException('','AbortError'));},{once:true});x.send(FILE);});
+  const t0=Date.now();
+  while(f.state==='PROCESSING'){if(Date.now()-t0>6e5)throw new AppError('O Google demorou demais para abrir o vídeo.');status('O Google está abrindo o vídeo...');await sleep(4000);f=await(await api('/v1beta/'+f.name)).json();}
+  if(f.state==='FAILED')throw new AppError('O Google não conseguiu ler esse vídeo.');
+  P.up={name:f.name,uri:f.uri,mime:f.mimeType||mime,at:Date.now()};save();return P.up;
+}
+
+/* ===== etapa 1: transcrição em partes ===== */
+const PART=360;
+const PT=`Transcreva TODA a fala deste trecho, em português do Brasil, palavra por palavra, sem resumir nem corrigir o que a pessoa disse.
+- Uma linha por frase completa (no máximo uns 15 segundos). Nunca misture duas pessoas na mesma linha.
+- "s" e "e": início e fim da frase em mm:ss, contando a partir do começo deste trecho (que é 00:00).
+- "quem": nome da pessoa só se for dito ou óbvio no trecho; senão "Voz 1", "Voz 2".
+- "pub": true se for publicidade, patrocínio, cupom, venda de curso ou produto, ou link de afiliado.
+- Se não houver fala, devolva a lista vazia.`;
+const ST=obj({linhas:list(obj({s:STR,e:STR,quem:STR,texto:STR,pub:T('BOOLEAN')}))});
+async function prepare(){
+  if(!FILE)throw new AppError('Escolha um vídeo primeiro.');
+  if(!MP4){try{MP4=await openMp4(FILE);}catch(e){MP4={bad:true};}}
+}
+function newProject(dur){return{id:'p'+Date.now(),name:FILE.name,size:FILE.size,total:dur,parts:[],at:Date.now()};}
+async function duration(){return MP4&&!MP4.bad?MP4.dur:(await loadV()).duration;}
+function plan(total,A){
+  const l=[];let a=0;
+  while(total-a>PART*1.3){let b=a+PART;
+    if(A){let best=Infinity,i=0;while(i<A.n&&A.pres(i)<a+PART-12)i++;for(let sum=0,q=i;q<A.n&&A.pres(q)<a+PART+12;q++){sum+=A.size[q];if(q-i>=14)sum-=A.size[q-14];if(q-i>=13&&sum<best){best=sum;b=A.pres(q-7);}}}
+    l.push({a,b});a=b;}
+  l.push({a,b:total});return l;
+}
+function fixLines(raw,a,b){
+  const L=b-a;let r=(raw||[]).map(x=>({s:toSec(x.s),e:toSec(x.e),w:String(x.quem||''),x:String(x.texto||'').trim(),ad:!!x.pub})).filter(x=>x.x&&!isNaN(x.s));
+  if(a>=L*0.9&&r.length){const m=r.map(x=>x.s).sort((p,q)=>p-q)[r.length>>1];if(m>=a-2)r.forEach(x=>{x.s-=a;x.e-=a;});} // a IA contou desde o começo do vídeo
+  let prev=0;r.forEach(x=>{x.s=Math.min(Math.max(x.s,prev),L);prev=x.s;});
+  r.forEach((x,i)=>{const nx=i+1<r.length?r[i+1].s:L;if(isNaN(x.e)||x.e<=x.s)x.e=nx;x.e=Math.min(Math.max(x.e,x.s+0.5),Math.max(nx,x.s+0.5),Math.max(L,x.s+.5));x.s+=a;x.e+=a;});
+  return r;
+}
+async function transcribe(){
+  const A=MP4.bad?null:MP4.audio,cfg=A&&aacCfg(A);
+  if(!MP4.bad&&!A)throw new AppError('Esse vídeo está sem som. Não tem fala para transcrever.');
+  if(!P.parts.length)P.parts=plan(P.total,cfg&&A);
+  for(let i=0;i<P.parts.length;i++){
+    const p=P.parts[i];if(p.lines)continue;
+    const label=`Etapa 1 de 2: transcrevendo parte ${i+1} de ${P.parts.length} (${fmt(p.a)} até ${fmt(p.b)})`;
+    let part;
+    if(cfg)part={inlineData:{mimeType:'audio/aac',data:await b64(await aacPart(FILE,A,cfg,p.a,p.b))}};
+    else{const u=await uploadVideo();part={fileData:{mimeType:u.mime,fileUri:u.uri},videoMetadata:{startOffset:p.a.toFixed(1)+'s',endOffset:p.b.toFixed(1)+'s'}};}
+    progress(i/P.parts.length);
+    try{const r=await ask([part,{text:PT}],ST,label);p.lines=fixLines(r.linhas,p.a,p.b);}
+    catch(e){
+      if(e.code!=='cut')throw e;
+      if(p.b-p.a<60)throw new AppError(`A IA cortou a resposta na parte ${fmt(p.a)}. Toque em Analisar de novo que ele continua dali.`);
+      const m=(p.a+p.b)/2;P.parts.splice(i,1,{a:p.a,b:m},{a:m,b:p.b});i--;
+    }
+    save();
+  }
+}
+const lines=()=>P.parts.flatMap(p=>p.lines||[]);
+
+/* ===== etapa 2: roteiro ===== */
+const SR=obj({titulos:list(STR),capa:STR,gancho:obj({de:INT,ate:INT}),abertura:STR,cta_inicio:STR,
+  trechos:list(obj({titulo:STR,de:INT,ate:INT,nota:INT,porque:STR,narracao:STR,pergunta:STR})),cta_meio:STR,fechamento:STR});
+function scriptPrompt(min,L){
+  const n={3:4,8:7,15:11}[min],fala=Math.round(min*60*.45),pal=Math.round(min*60*.33*WPS/(n+1));
+  return `Você monta roteiros de REACT para o canal de YouTube BOMBADENOTÍCIA (vídeo horizontal, ${min} minutos). Abaixo está a transcrição de um vídeo de outra pessoa, com as linhas numeradas: número|tempo|quem|fala.
+
+ESCOLHA DOS TRECHOS
+- Escolha ${n} trechos principais e mais 3 de reserva, com as falas mais fortes: surpresa, conflito, emoção, número chocante, frase marcante.
+- Indique cada trecho pela primeira e pela última linha ("de" e "ate").
+- Cada trecho tem que CONCLUIR o pensamento de quem fala. Nunca corte no meio do raciocínio, mesmo que fique mais longo.
+- Os ${n} principais somados devem dar perto de ${fala} segundos.
+- É proibido usar linhas marcadas [PUBLICIDADE]. Não repita linhas entre os trechos.
+- Coloque na ordem do roteiro, do menos para o mais polêmico. Os 3 de reserva vão por último. "nota" de 0 a 100.
+- "gancho": a fala mais forte, até 12 segundos, para abrir o vídeo.
+
+NARRAÇÕES (o dono do canal vai gravar com a voz dele)
+- "abertura": reação curta ao gancho e promessa do que vem no vídeo, sem prometer o que ele não entrega.
+- "narracao": entra DEPOIS do trecho, com umas ${pal} palavras. Explique o que foi dito e por que importa para o povo, e puxe o próximo assunto.
+- "pergunta": uma pergunta direta para o dono do canal responder com a opinião dele sobre aquele trecho. Não escreva a opinião por ele.
+- "cta_inicio": pedido curto de inscrição e like ligado ao assunto. "cta_meio": pedido curto de comentário. "fechamento": resume, faz uma enquete numerada e pede inscrição.
+- Escreva como se fala, em conversa informal de brasileiro. Frases curtas, quebrando linha nas pausas. Nada de "é importante ressaltar", "nesse sentido", "vale destacar" ou frase de efeito batida.
+- Use só o que está na transcrição. Não invente fato, número ou nome. Acusação contra alguém é sempre "segundo fulano".
+
+"titulos": 3 títulos curtos e fortes, que o vídeo cumpre. "capa": frase de até 5 palavras.
+
+TRANSCRIÇÃO
+${L.map((l,i)=>`${i}|${fmt(l.s)}-${fmt(l.e)}|${l.w}|${l.ad?'[PUBLICIDADE] ':''}${l.x}`).join('\n')}`;
+}
+let UID=0;const uid=()=>'t'+Date.now().toString(36)+(UID++);
+function textOf(a,b){return lines().filter(l=>(l.s+l.e)/2>=a&&(l.s+l.e)/2<=b).map(l=>l.x).join(' ');}
+async function makeScript(){
+  const L=lines();if(!L.length)throw new AppError('Não encontrei fala nesse vídeo. Você ainda pode usar "Só cortar trechos, sem IA".');
+  const min=+$('dur').value;progress(1);
+  const r=await ask([{text:scriptPrompt(min,L)}],SR,'Etapa 2 de 2: escolhendo os trechos e montando o roteiro');
+  const rng=o=>{let a=o&&o.de,b=o&&o.ate;if(!Number.isInteger(a)||!Number.isInteger(b))return null;if(a>b)[a,b]=[b,a];if(a<0||a>=L.length)return null;b=Math.min(b,L.length-1);
+    while(a<=b&&L[a].ad)a++;let z=a;while(z<=b&&!L[z].ad)z++;b=z-1;return a<=b?{a,b,start:L[a].s,end:L[b].e}:null;};
+  const items=[],used=[];
+  for(const t of r.trechos||[]){const g=rng(t);if(!g||used.some(u=>g.a<=u.b&&g.b>=u.a))continue;used.push(g);
+    items.push({id:uid(),title:String(t.titulo||''),start:g.start,end:g.end,score:Math.max(0,Math.min(100,t.nota|0)),why:String(t.porque||''),narr:String(t.narracao||''),q:String(t.pergunta||''),op:'',use:true});}
+  if(!items.length)throw new AppError('A IA não achou trechos bons. Toque em "Refazer só o roteiro" para tentar de novo.');
+  const n={3:4,8:7,15:11}[min];items.forEach((x,i)=>{if(i>=n)x.use=false;});
+  const max=min*60*.55,sum=()=>items.filter(x=>x.use).reduce((s,x)=>s+x.end-x.start,0);
+  while(sum()>max&&items.filter(x=>x.use).length>2)items.filter(x=>x.use).sort((a,b)=>a.score-b.score)[0].use=false;
+  const h=rng(r.gancho);
+  P.dur=min;P.items=items;P.titles=(r.titulos||[]).slice(0,3);P.cover=r.capa||'';
+  P.hook=h?{id:uid(),start:h.start,end:Math.min(h.end,h.start+20),use:true}:null;
+  P.txt={abertura:r.abertura||'',cta1:r.cta_inicio||'',cta2:r.cta_meio||'',fim:r.fechamento||''};
+  save();
+}
+async function work(fn){
+  if(BUSY)return;await busy(true);
+  try{await fn();}catch(e){status(explain(e),'err');}finally{await busy(false);}
+}
+$('go').onclick=()=>work(async()=>{
+  if(!$('key').value.trim()){$('cfg').open=true;throw new AppError('Coloque a sua chave do Gemini primeiro.');}
+  put('gemini_key',$('key').value.trim());
+  await prepare();
+  if(!P||P.name!==FILE.name||P.size!==FILE.size)P=newProject(await duration());
+  await transcribe();
+  if(P.items&&P.items.length&&P.items.some(x=>x.op||x.manual)){render();status('A transcrição já está pronta. Para trocar o roteiro atual, toque em "Refazer só o roteiro".','ok');return;}
+  await makeScript();render();$('out').scrollIntoView({behavior:'smooth'});status('Pronto! Agora responda as perguntas com a sua opinião.','ok');
+});
+$('manual').onclick=()=>work(async()=>{
+  await prepare();if(!P||P.name!==FILE.name||P.size!==FILE.size)P=newProject(await duration());
+  if(!P.items){P.items=[];P.titles=[];P.txt={abertura:'',cta1:'',cta2:'',fim:''};P.dur=+$('dur').value;}
+  save();render();$('ms').scrollIntoView({behavior:'smooth',block:'center'});status('Coloque o início e o fim de cada trecho.','ok');
+});
+$('redo').onclick=()=>{
+  const b=$('redo');
+  if(!lines().length)return status('Esse projeto ainda não tem transcrição. Toque em Analisar.','err');
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Troca tudo. Refazer mesmo?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Refazer só o roteiro';},4000);return;}
+  work(async()=>{await makeScript();render();status('Roteiro novo pronto.','ok');});
+};
+$('dur').onchange=()=>{if(P&&P.items&&!P.titles.length){P.dur=+$('dur').value;save();meter();}else if(P&&P.items)status('Para mudar a duração deste projeto, toque em "Refazer só o roteiro".');};
+
+/* ===== roteiro na tela ===== */
+const usedItems=()=>P.items.filter(x=>x.use);
+function numbers(){const m={};let n=1;if(P.hook&&P.hook.use)m[P.hook.id]=n++;usedItems().forEach(x=>m[x.id]=n++);return m;}
+function meter(){
+  const orig=(P.hook&&P.hook.use?P.hook.end-P.hook.start:0)+usedItems().reduce((s,x)=>s+x.end-x.start,0);
+  const mine=(Object.values(P.txt).reduce((s,x)=>s+words(x),0)+usedItems().reduce((s,x)=>s+words(x.narr)+words(x.op),0))/WPS;
+  const tot=orig+mine,pc=tot?Math.round(mine/tot*100):0,miss=usedItems().filter(x=>!x.op.trim()).length,alvo=P.dur*60;
+  let tip='';
+  if(tot&&pc<50)tip='Tem mais vídeo original do que você falando. Comente mais ou tire algum trecho.';
+  else if(tot<alvo*.85)tip=`Faltam uns ${fmt(alvo-tot)} para ${P.dur} minutos. Dê a sua opinião ou marque mais trechos.`;
+  else if(tot>alvo*1.15)tip=`Passou uns ${fmt(tot-alvo)} de ${P.dur} minutos.`;
+  $('meter').innerHTML=`<div><b>${fmt(tot)}</b> de ${P.dur} minutos (estimado)</div><div class="meter"><div class="y" style="width:${pc}%"></div><div class="o" style="width:${tot?100-pc:0}%"></div></div>
+  <p class="small" style="margin:0 0 10px"><b style="color:var(--or2)">Você: ${fmt(mine)} (${pc}%)</b> · Vídeo original: ${fmt(orig)}${miss?`<br>Sem a sua opinião ainda: ${miss} ${miss>1?'trechos':'trecho'}.`:''}${tip?'<br>'+tip:''}</p>`;
+}
+const ta=(k,id,label,v,ph='')=>`<label for="${k}_${id}">${label}</label><textarea id="${k}_${id}" data-k="${k}" data-id="${id}" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
+function clip(x,num,isHook,arrows){
+  return `<div class="card ${x.use?'':'off'}" data-card="${x.id}">
+  <div class="row"><label class="use"><input type="checkbox" data-act="use" data-id="${x.id}" ${x.use?'checked':''}><span>${num?`Fala ${num}: `:''}${esc(isHook?'gancho de abertura':x.title||'trecho')}</span></label>${x.score?`<span class="score">${x.score}</span>`:''}</div>
+  <div class="row adj" style="margin-top:8px"><span class="time">${fmt(x.start)} – ${fmt(x.end)}</span><span class="small">${Math.round(x.end-x.start)} s</span></div>
+  <p class="quote">${esc(textOf(x.start,x.end))}</p>${x.why?`<p class="small" style="margin:0 0 8px">${esc(x.why)}</p>`:''}
+  <div class="row adj"><button data-act="play" data-id="${x.id}">▶ Ver</button><button data-act="cut" data-id="${x.id}">Baixar</button>
+  <button data-act="s-" data-id="${x.id}">Início −1s</button><button data-act="s+" data-id="${x.id}">Início +1s</button><button data-act="e-" data-id="${x.id}">Fim −1s</button><button data-act="e+" data-id="${x.id}">Fim +1s</button>
+  ${arrows?`<button data-act="up" data-id="${x.id}" aria-label="Subir">↑</button><button data-act="down" data-id="${x.id}" aria-label="Descer">↓</button>`:''}</div>
+  ${isHook||!x.use?'':ta('op',x.id,esc(x.q||'O que você acha disso?'),x.op,'Escreva ou dite do seu jeito')+ta('narr',x.id,'Narração (pode mudar)',x.narr)}</div>`;
+}
+function render(){
+  $('out').classList.remove('hide');meter();
+  const N=numbers(),o=$('order').value,hasTxt=P.titles.length>0||Object.values(P.txt).some(x=>x);
+  $('titles').innerHTML=P.titles.length?`<div class="card"><h2>Títulos</h2>${P.titles.map(t=>`<p style="margin:6px 0">${esc(t)}</p>`).join('')}${P.cover?`<p class="small">Frase da capa: <b>${esc(P.cover)}</b></p>`:''}</div>`:'';
+  let l=P.items.slice();if(o==='v')l.sort((a,b)=>a.start-b.start);if(o==='n')l.sort((a,b)=>b.score-a.score);
+  const box=(k,t)=>hasTxt?`<div class="card">${ta('txt',k,t,P.txt[k])}</div>`:'';
+  let h='';
+  if(o==='s'){
+    const half=Math.ceil(usedItems().length/2);let c=0;
+    if(P.hook)h+=clip(P.hook,N[P.hook.id],true);
+    h+=box('abertura','Abertura')+box('cta1','Pedido de inscrição');
+    l.forEach(x=>{h+=clip(x,N[x.id],false,true);if(x.use&&++c===half&&c<usedItems().length)h+=box('cta2','Pedido de comentário (meio)');});
+    h+=box('fim','Fechamento');
+  }else h=l.map(x=>clip(x,N[x.id],false,false)).join('');
+  $('items').innerHTML=h||'<p class="small">Nenhum trecho ainda.</p>';
+  const L=lines();
+  $('trans').innerHTML=(L.length?'<button id="copyT">Copiar transcrição</button><p class="small">Toque em + para levar a fala ao roteiro.</p>':'<p class="small">Sem transcrição neste projeto.</p>')+L.map((x,i)=>`<div class="ln"><button data-l="${i}">▶ ${fmt(x.s)}</button><p>${x.ad?'<span class="ad">Publicidade </span>':''}<b>${esc(x.w)}</b> ${esc(x.x)}</p><button data-add="${i}" aria-label="Adicionar ao roteiro">+</button></div>`).join('');
+}
+const find=id=>P.hook&&P.hook.id===id?P.hook:P.items.find(x=>x.id===id);
+let saveT;
+$('items').oninput=e=>{const d=e.target.dataset;if(!d.k)return;if(d.k==='txt')P.txt[d.id]=e.target.value;else find(d.id)[d.k]=e.target.value;meter();clearTimeout(saveT);saveT=setTimeout(save,500);};
+$('items').onchange=e=>{const d=e.target.dataset;if(d.act==='use'){find(d.id).use=e.target.checked;save();render();}};
+$('items').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const x=find(b.dataset.id),a=b.dataset.act;if(!x)return;
+  if(a==='play')return preview(x.start,x.end);
+  if(a==='cut')return work(()=>cuts([x]));
+  if(a==='s-')x.start=Math.max(0,x.start-1);if(a==='s+')x.start=Math.min(x.end-1,x.start+1);
+  if(a==='e-')x.end=Math.max(x.start+1,x.end-1);if(a==='e+')x.end=Math.min(P.total,x.end+1);
+  if(a==='up'||a==='down'){const i=P.items.indexOf(x),j=i+(a==='up'?-1:1);if(j<0||j>=P.items.length)return;P.items.splice(i,1);P.items.splice(j,0,x);}
+  save();render();
+  if(a==='up'||a==='down')document.querySelector(`[data-card="${x.id}"]`).scrollIntoView({block:'center'});
+};
+$('order').onchange=render;
+function addItem(a,b,t){P.items.push({id:uid(),title:t||'',start:a,end:b,score:0,why:'',narr:'',q:'',op:'',use:true,manual:true});save();render();}
+$('addM').onclick=()=>{const a=toSec($('ms').value),b=toSec($('me').value);if(isNaN(a)||isNaN(b)||a<0||b<=a||a>=P.total)return status('Confira o início e o fim do trecho. Exemplo: 01:20 e 01:55.','err'),$('cutMsg').textContent='Confira o início e o fim do trecho. Exemplo: 01:20 e 01:55.';$('cutMsg').textContent='';addItem(a,Math.min(b,P.total));$('ms').value=$('me').value='';};
+$('trans').onclick=e=>{const b=e.target.closest('button');if(!b)return;const L=lines();
+  if(b.id==='copyT')return copy(L.map(x=>`(${fmt(x.s)}) ${x.w}: ${x.x}`).join('\n'),b);
+  if(b.dataset.l)preview(L[b.dataset.l].s,L[b.dataset.l].e);
+  if(b.dataset.add){const x=L[b.dataset.add],y=$('trans').scrollTop;addItem(x.s,x.e);const nb=$('trans').querySelector(`[data-add="${b.dataset.add}"]`);nb.textContent='✓';}};
+function tab(s){$('script').classList.toggle('hide',!s);$('trans').classList.toggle('hide',s);$('tabS').classList.toggle('on',s);$('tabT').classList.toggle('on',!s);}
+$('tabS').onclick=()=>tab(true);$('tabT').onclick=()=>tab(false);
+async function copy(t,b){let ok=true;try{await navigator.clipboard.writeText(t);}catch(e){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();ok=document.execCommand('copy');x.remove();}const o=b.textContent;b.textContent=ok?'Copiado!':'Não copiou';setTimeout(()=>b.textContent=o,1500);}
+function scriptText(){
+  const N=numbers(),r=[],nar=(...a)=>{const t=a.filter(x=>x&&x.trim()).join('\n');if(t)r.push('['+t+']');},f=x=>r.push(`Fala ${N[x.id]} (${fmt(x.start)} – ${fmt(x.end)}):\n${textOf(x.start,x.end)}`.trim());
+  if(P.titles.length)r.push('TÍTULOS\n'+P.titles.join('\n')+(P.cover?'\nCapa: '+P.cover:''));
+  if(P.hook&&P.hook.use)f(P.hook);nar(P.txt.abertura,P.txt.cta1);
+  const u=usedItems(),half=Math.ceil(u.length/2);
+  u.forEach((x,i)=>{f(x);nar(x.op,x.narr,i+1===half&&i+1<u.length?P.txt.cta2:'');});nar(P.txt.fim);
+  return r.join('\n\n');
+}
+$('copyScript').onclick=()=>copy(scriptText(),$('copyScript'));
+
+/* ===== baixar trechos ===== */
+const range=x=>[Math.max(0,x.start-0.2),Math.min(P.total,x.end+0.6)];
+const say=t=>$('cutMsg').textContent=t;
+async function record([a,b],label){ // plano B: grava enquanto toca
+  const v=await loadV();if(!v.captureStream||!window.MediaRecorder)throw new AppError('Este navegador não corta esse tipo de vídeo. Abra no Chrome ou use um vídeo MP4.');
+  $('player').classList.remove('hide');STOPAT=null;v.pause();
+  if(Math.abs(v.currentTime-a)>.01){const s=new Promise(r=>v.addEventListener('seeked',r,{once:true}));v.currentTime=a;await s;}
+  const type=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc3.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01F,opus','video/webm;codecs=h264,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+  await v.play();const st=v.captureStream(),rec=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:8e6}),d=[];
+  rec.ondataavailable=e=>e.data.size&&d.push(e.data);const end=new Promise(r=>rec.onstop=r);rec.start(1000);
+  try{while(v.currentTime<b&&!v.ended){say(`${label}: ${Math.round((v.currentTime-a)/(b-a)*100)}%. Deixe a tela ligada.`);await sleep(80);}}
+  finally{v.pause();rec.stop();}
+  await end;return new Blob(d,{type:type.split(';')[0]});
+}
+// trechos prontos ficam na tela, para salvar de novo se um download falhar
+let READY=[];
+function clearReady(){READY.forEach(r=>URL.revokeObjectURL(r.u));READY=[];$('ready').innerHTML='';}
+async function ready(b,name){
+  if(APP){await saveApp(b,name,p=>say(`Salvando ${name}: ${Math.round(p*100)}%`));const d=document.createElement('div');d.className='proj';d.innerHTML=`<span>${esc(name)}</span><b class="ok">Salvo</b>`;$('ready').appendChild(d);return;}
+  const u=URL.createObjectURL(b);READY.push({u});const d=document.createElement('div');d.className='proj';d.innerHTML=`<span>${esc(name)}<br><span class="small">${(b.size/1048576).toFixed(1).replace('.',',')} MB</span></span><a class="btn" download="${esc(name)}" href="${u}">Salvar</a>`;$('ready').appendChild(d);d.querySelector('a').click();}
+async function cuts(l){
+  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.');throw new AppError('Escolha o vídeo original primeiro.');}
+  await prepare();const N=numbers();clearReady();
+  try{for(let i=0;i<l.length;i++){
+    const x=l[i],lab=`Cortando ${i+1} de ${l.length}`;say(lab+'...');
+    const b=MP4.bad?await record(range(x),lab):await cutMp4(FILE,MP4,[range(x)]);
+    await ready(b,`${N[x.id]?pad(N[x.id]):'reserva'}_${clean(x===P.hook?'gancho':x.title||'trecho '+fmt(x.start).replace(/:/g,'-'))}.${/webm/.test(b.type)?'webm':'mp4'}`);
+    if(i+1<l.length&&!APP)await sleep(2500);
+  }}catch(e){say(e.name==='AbortError'?'Cancelado.':'Não deu para cortar: '+e.message);throw e;}
+  say(APP?`${l.length>1?l.length+' trechos salvos':'Trecho salvo'} na Galeria, em Filmes > Leitor React.`:l.length>1?`${l.length} trechos prontos, na ordem do roteiro. Se algum download falhar, toque em Salvar ao lado dele.`:'Trecho pronto. Se o download falhar, toque em Salvar.');status('');
+}
+const allUsed=()=>[...(P.hook&&P.hook.use?[P.hook]:[]),...usedItems()];
+$('dlAll').onclick=()=>allUsed().length?work(()=>cuts(allUsed())):say('Marque pelo menos um trecho.');
+$('dlOne').onclick=()=>{const l=allUsed();if(!l.length)return say('Marque pelo menos um trecho.');work(async()=>{
+  if(!FILE){say('Escolha o vídeo original primeiro, lá em cima.');throw new AppError('Escolha o vídeo original primeiro.');}
+  await prepare();if(MP4.bad){say('Para esse tipo de vídeo, use "Baixar trechos separados".');return;}
+  say('Juntando...');clearReady();try{const b=await cutMp4(FILE,MP4,l.map(range),p=>say(`Juntando: ${Math.round(p*100)}%`));await ready(b,clean(P.name)+'_trechos.mp4');}catch(e){say(e.name==='AbortError'?'Cancelado.':'Não deu para juntar: '+e.message);throw e;}say(APP?'Vídeo salvo na Galeria, em Filmes > Leitor React.':'Pronto. Se o download falhar, toque em Salvar aqui embaixo.');
+});};
+
+window.voltar=()=>{if(!$('player').classList.contains('hide')){closePlayer();return true;}return false;};
+listProjs();if(!$('key').value)$('cfg').open=true;
+loadModels().catch(()=>{});
+</script>
+</body>
+</html>
