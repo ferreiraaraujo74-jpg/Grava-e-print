@@ -38,6 +38,8 @@ audio{width:100%;margin-top:10px}
 #roll{max-width:15em;margin:0 auto;font-weight:700;line-height:1.45;will-change:transform}#roll div{margin-bottom:.7em}
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:var(--or);background:#000}
 #face{position:absolute;bottom:0;left:50%;transform:translateX(-50%) scaleX(-1);max-width:70%;max-height:34%;border-radius:12px;background:#111}#face.back{transform:translateX(-50%)}
+#view.big #face{inset:0;left:0;transform:scaleX(-1);width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;border-radius:0}#view.big #face.back{transform:none}
+#view.big #now,#view.big #next,#view.big #roll{position:relative;z-index:1;background:rgba(0,0,0,.5);border-radius:12px;padding:6px 14px;color:#fff}#view.big #next:empty{display:none}#count{z-index:2}
 .blk video{width:100%;max-height:50vh;background:#000;border-radius:10px;margin-top:10px}
 #ctl{display:flex;gap:10px;margin-top:12px}#ctl button{flex:1;min-height:58px;font-size:16px}
 </style>
@@ -48,6 +50,11 @@ audio{width:100%;margin-top:10px}
   <div class="card">
     <label for="cam" style="margin-top:0">O que gravar</label>
     <select id="cam"><option value="no">Só a voz</option><option value="user">Vídeo e voz, câmera da frente</option><option value="environment">Vídeo e voz, câmera de trás</option></select>
+    <label for="mic">Microfone</label>
+    <select id="mic"><option value="">Automático (o do aparelho ou o fone ligado)</option></select>
+    <div class="row" style="margin-top:8px"><button id="find">Procurar fone</button><button id="test">Testar microfone</button></div>
+    <div id="tl" class="hide" style="height:10px;background:#111;border-radius:5px;overflow:hidden;margin-top:10px"><i style="display:block;height:100%;width:0;background:var(--ok)"></i></div>
+    <p id="micmsg" class="small" role="status" style="margin:8px 0 0"></p><audio id="micplay" class="hide" controls></audio>
     <label for="txt">Seu texto</label>
     <textarea id="txt" placeholder="Cole aqui a narração. Deixe uma linha em branco para separar os blocos. Se colar o roteiro do Leitor de Vídeo React, ele pega só as [narrações]."></textarea>
     <div class="row" style="margin-top:10px"><button class="main" id="mount">Preparar para gravar</button></div>
@@ -67,14 +74,14 @@ audio{width:100%;margin-top:10px}
     <label for="size">Tamanho da letra</label><input id="size" type="range" min="26" max="72" value="44">
     <label for="gap">Tempo de silêncio para passar de frase: <span id="gapv"></span></label><input id="gap" type="range" min="3" max="15" value="6">
     <label for="speed">Velocidade do texto rolando</label><input id="speed" type="range" min="80" max="220" value="140">
-    <label class="chk"><input id="prev" type="checkbox" checked> Mostrar minha imagem enquanto gravo</label>
+    <label for="prev">Minha imagem enquanto gravo</label><select id="prev"><option value="small">Pequena, embaixo do texto</option><option value="big">Tela cheia, com o texto por cima</option><option value="no">Não mostrar</option></select>
     <label class="chk"><input id="tight" type="checkbox" checked> Encurtar silêncios longos (só na gravação de voz)</label>
   </div>
   <div class="card">
     <h2>Para não parecer que está lendo</h2>
     <p style="margin:0">Leia a frase com os olhos, respire e só depois fale. Fale como se contasse para um amigo. Se trocar uma palavra, siga em frente: isso deixa mais natural. Se travar, toque em <b>Errei</b> e repita só aquela frase. No vídeo, olhe para a câmera na hora de falar, não para a letra.</p>
   </div>
-  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.2</p>
+  <p class="small" style="text-align:center">Teleprompter Natural · versão 1.3</p>
 </div>
 
 <div id="stage" class="hide">
@@ -290,24 +297,67 @@ function joinMp4(src){
   return new Blob([FT,make(head),u32(size+8),'mdat',...parts.map(([a,b,f])=>f.slice(a,b))],{type:'video/mp4'});
 }
 
+let busy=false;
+/* microfone: fone com fio, USB ou Bluetooth */
+const AUD={echoCancellation:false,noiseSuppression:true,autoGainControl:true};
+async function openMic(o={}){
+  const id=$('mic').value,md=navigator.mediaDevices;
+  if(!id)return md.getUserMedia({...o,audio:AUD});
+  try{return await md.getUserMedia({...o,audio:{...AUD,deviceId:{exact:id}}});}
+  catch(e){if(e.name!=='OverconstrainedError'&&e.name!=='NotFoundError')throw e;$('mic').value='';put('tpn_mic','');throw{name:'gone'};}
+}
+const MICN=[[/bluetooth/i,'Fone Bluetooth'],[/usb/i,'Microfone USB'],[/wired|headset(?! ear)/i,'Fone com fio'],[/speakerphone|built-?in|internal/i,'Microfone do aparelho'],[/earpiece/i,'Microfone do aparelho (de perto)']];
+async function mics(){
+  const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications'),cur=$('mic').value||get('tpn_mic')||'';
+  $('mic').innerHTML='<option value="">Automático (o do aparelho ou o fone ligado)</option>'+l.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc((MICN.find(m=>m[0].test(d.label))||[0,d.label||'Microfone '+(i+1)])[1])}</option>`).join('');
+  $('mic').value=l.some(d=>d.deviceId===cur)?cur:'';return l;
+}
+const micErr=e=>e&&e.name==='gone'?'O fone escolhido não está mais ligado. Voltei para o automático: toque de novo para usar assim, ou ligue o fone e toque em Procurar fone.':e&&e.name==='NotAllowedError'?'O microfone está bloqueado. Libere nas permissões do '+(APP?'app.':'Chrome.'):e&&e.name==='NotReadableError'?'Outro app está usando o microfone. Feche ele e tente de novo.':'Não consegui abrir o microfone.';
+const say=(t,bad)=>{$('micmsg').className='small'+(bad?' err':'');$('micmsg').textContent=t;};
+$('mic').onchange=()=>{put('tpn_mic',$('mic').value);say('');};
+$('find').onclick=async()=>{
+  if(busy)return;busy=true;
+  try{
+    if(APP&&APP.bluetooth)await new Promise(r=>{window.btPronto=r;if(APP.bluetooth())r();});
+    const st=await navigator.mediaDevices.getUserMedia({audio:AUD});const l=await mics();st.getTracks().forEach(t=>t.stop());
+    const f=l.filter(d=>/bluetooth|usb|wired|headset(?! ear)/i.test(d.label)).length;
+    say(f?'Achei o seu fone. Escolha ele na lista e toque em Testar microfone.':'Não achei fone com microfone. Ligue o fone e procure de novo. Se for Bluetooth, feche o app e abra outra vez com o fone já conectado.');
+  }catch(e){say(micErr(e),true);}
+  busy=false;
+};
+$('test').onclick=async()=>{
+  if(busy)return;busy=true;$('test').disabled=true;let st,ac;$('micplay').classList.add('hide');
+  try{
+    st=await openMic();ac=new AudioContext();await ac.resume();const an=ac.createAnalyser();an.fftSize=2048;ac.createMediaStreamSource(st).connect(an);
+    const mr=new MediaRecorder(st),d=[];mr.ondataavailable=e=>e.data.size&&d.push(e.data);const end=new Promise(r=>mr.onstop=r);mr.start();
+    $('tl').classList.remove('hide');let top=0;const t0=performance.now();
+    while(performance.now()-t0<5000){say('Fale alguma coisa... '+Math.ceil(5-(performance.now()-t0)/1000));const b=new Float32Array(2048);an.getFloatTimeDomainData(b);let q=0;for(const x of b)q+=x*x;q=Math.sqrt(q/2048);top=Math.max(top,q);$('tl').firstChild.style.width=Math.min(100,q*500)+'%';await wait(60);}
+    mr.stop();await end;if($('micplay').src)URL.revokeObjectURL($('micplay').src);$('micplay').src=URL.createObjectURL(new Blob(d,{type:mr.mimeType}));$('micplay').classList.remove('hide');
+    const lab=st.getAudioTracks()[0].label;
+    say((top<.02?'O som chegou muito baixo. Aproxime o microfone da boca.':'O microfone está captando.')+' Ouça o teste aqui embaixo.'+(/bluetooth/i.test(lab)?' No Bluetooth a voz pode sair abafada: se puder, use fone com fio.':''),top<.02);
+  }catch(e){say(micErr(e),true);}
+  if(st)st.getTracks().forEach(t=>t.stop());if(ac)ac.close();$('tl').classList.add('hide');$('test').disabled=false;busy=false;
+};
+if(navigator.mediaDevices){mics().catch(()=>{});navigator.mediaDevices.addEventListener&&navigator.mediaDevices.addEventListener('devicechange',()=>{if(!busy)mics().catch(()=>{});});}
+
 /* palco */
-let busy=false,S=null;
+let S=null;
 async function start(i,rec){
   if(busy)return;busy=true;$('msg').textContent='';
   const s=S={i,rec,cam:$('cam').value,parts:[],lastV:0,b:B[i],k:0,voice:0,quiet:0,cuts:[],floor:[],thr:.015,t0:0,y:0,live:false,end:false};
   try{
     if(!navigator.mediaDevices)throw{name:'nomic'};
     s.vid=s.cam!=='no';
-    s.st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true},video:s.vid&&{facingMode:s.cam,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
+    s.st=await openMic({video:s.vid&&{facingMode:s.cam,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}}});
     s.ac=new AudioContext();await s.ac.resume();s.an=s.ac.createAnalyser();s.an.fftSize=2048;s.ac.createMediaStreamSource(s.st).connect(s.an);
   }catch(e){
-    if(rec){busy=false;S=null;$('dl').className='small err';$('dl').textContent=e.name==='NotAllowedError'?APP?'Falta liberar a câmera ou o microfone. Abra Configurações > Apps > Teleprompter Natural > Permissões e permita os dois.':'O microfone ou a câmera está bloqueado. No Chrome, toque no ícone ao lado do endereço, abra Permissões e libere os dois.':e.name==='NotFoundError'?'Não encontrei microfone ou câmera neste aparelho.':e.name==='NotReadableError'?'Outro app está usando a câmera ou o microfone. Feche ele e tente de novo.':'Aqui o navegador não libera a gravação. Abra o arquivo no Chrome. Enquanto isso, use "Treinar sem gravar" como teleprompter e grave em outro app.';$('dl').scrollIntoView({block:'center'});return;}
+    if(rec){busy=false;S=null;$('dl').className='small err';$('dl').textContent=e.name==='NotAllowedError'?APP?'Falta liberar a câmera ou o microfone. Abra Configurações > Apps > Teleprompter Natural > Permissões e permita os dois.':'O microfone ou a câmera está bloqueado. No Chrome, toque no ícone ao lado do endereço, abra Permissões e libere os dois.':e.name==='NotFoundError'?'Não encontrei microfone ou câmera neste aparelho.':e.name==='gone'?micErr(e):e.name==='NotReadableError'?'Outro app está usando a câmera ou o microfone. Feche ele e tente de novo.':'Aqui o navegador não libera a gravação. Abra o arquivo no Chrome. Enquanto isso, use "Treinar sem gravar" como teleprompter e grave em outro app.';$('dl').scrollIntoView({block:'center'});return;}
   }
   $('dl').className='small';$('dl').textContent='';
   try{s.wl=await navigator.wakeLock.request('screen');}catch(e){}
   try{await document.documentElement.requestFullscreen();}catch(e){}
   $('stage').classList.remove('hide');$('home').classList.add('hide');$('clock').textContent='00:00';
-  const fc=$('face');fc.classList.toggle('hide',!(s.vid&&$('prev').checked));fc.classList.toggle('back',s.cam==='environment');if(s.vid&&s.st){fc.srcObject=s.st;fc.play().catch(()=>{});}
+  const fc=$('face');fc.classList.toggle('hide',!(s.vid&&$('prev').value!=='no'));fc.classList.toggle('back',s.cam==='environment');$('view').classList.toggle('big',!!s.vid&&!!s.st&&$('prev').value==='big');if(s.vid&&s.st){fc.srcObject=s.st;fc.play().catch(()=>{});}
   s.roll=$('mode').value==='roll';$('now').classList.toggle('hide',s.roll);$('next').classList.toggle('hide',s.roll);$('roll').classList.toggle('hide',!s.roll);$('again').disabled=s.roll;
   $('now').style.fontSize=$('roll').style.fontSize=$('size').value+'px';
   if(s.roll){$('roll').innerHTML=s.b.p.map(p=>`<div>${p.map(w=>`<span class="${w.k?'w k':''}">${esc(w.t)}</span>`).join(' ')}</div>`).join('');s.y=$('view').clientHeight*.18;$('roll').style.transform=`translateY(${s.y}px)`;$('pos').textContent='';}
@@ -383,7 +433,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&S&&S.live)
 window.voltar=()=>{if(!S)return false;if(!S.end)leave(S);return true;};
 
 /* ajustes guardados */
-['mode','size','gap','speed','cam'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
+['mode','size','gap','speed','cam','prev'].forEach(k=>{const v=get('tpn_'+k);if(v)$(k).value=v;$(k).oninput=()=>{put('tpn_'+k,$(k).value);gapv();};});
 function gapv(){$('gapv').textContent=($('gap').value/10).toFixed(1).replace('.',',')+' s';}gapv();
 (async()=>{$('txt').value=get('tpn_t')||'';await dbReady;try{B=JSON.parse(get('tpn_b')||'[]');}catch(e){B=[];}for(const b of B){const x=await db('readonly',o=>o.get(b.id));b.out=x?Array.isArray(x)?x:[x]:null;}draw();})();
 </script>

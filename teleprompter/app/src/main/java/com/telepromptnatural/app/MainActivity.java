@@ -6,6 +6,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -113,6 +114,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int c, String[] p, int[] g) {
         super.onRequestPermissionsResult(c, p, g);
+        if (c == 2) {
+            web.evaluateJavascript("window.btPronto&&btPronto()", null);
+            return;
+        }
         if (pedido != null) {
             PermissionRequest r = pedido;
             pedido = null;
@@ -137,6 +142,15 @@ public class MainActivity extends Activity {
     private class Ponte {
         private Uri uri;
         private OutputStream saida;
+
+        /** Pede a permissão do fone Bluetooth. Devolve true quando não há nada a pedir. */
+        @JavascriptInterface
+        public boolean bluetooth() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                    || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) return true;
+            runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2));
+            return false;
+        }
 
         @JavascriptInterface
         public synchronized boolean comecar(String nome, String tipo) {
