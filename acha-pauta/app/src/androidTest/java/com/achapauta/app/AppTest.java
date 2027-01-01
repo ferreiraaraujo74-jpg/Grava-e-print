@@ -3,12 +3,15 @@ package com.achapauta.app;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.util.Log;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -46,7 +49,17 @@ public class AppTest {
         Intent i = new Intent(n.getTargetContext(), MainActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "O Banco Central decidiu sobre a taxa Selic. A taxa Selic muda os juros, disse o Banco Central.")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        a = (MainActivity) n.startActivitySync(i);
+        // startActivitySync espera a tela ficar parada e travava no aparelho virtual
+        Log.i("AchaPauta", "abrindo");
+        n.getTargetContext().startActivity(i);
+        for (int k = 0; k < 120 && a == null; k++) {
+            Thread.sleep(500);
+            n.runOnMainSync(() -> {
+                for (Activity x : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) a = (MainActivity) x;
+            });
+        }
+        assertTrue("o app não abriu", a != null);
+        Log.i("AchaPauta", "aberto");
         ate("typeof P==='object'&&document.getElementById('tr').value.includes('Selic')");
         js("document.getElementById('achar').click()");
         ate("tela===2");

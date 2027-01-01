@@ -34,9 +34,23 @@ jobs:
         working-directory: acha-pauta
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest -PvCode=${{ github.run_number }}
       - name: Guardar o APK
-        run: cp acha-pauta/app/build/outputs/apk/debug/app-debug.apk AchaPauta.apk
+        run: |
+          cp acha-pauta/app/build/outputs/apk/debug/app-debug.apk AchaPauta.apk
+          cp acha-pauta/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk teste.apk
+          sha256sum AchaPauta.apk
       - uses: actions/upload-artifact@v4
         with: { name: AchaPauta, path: AchaPauta.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: teste, path: teste.apk, retention-days: 1 }
+
+  teste:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
       - name: Ligar a aceleração do aparelho virtual
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
