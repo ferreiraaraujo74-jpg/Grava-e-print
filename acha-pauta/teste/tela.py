@@ -5,16 +5,17 @@ R = pathlib.Path(__file__).resolve().parent.parent
 RSS = '<?xml version="1.0"?><rss><channel>' + ''.join(f'<item><title>Ponte interditada {i} &lt;b&gt; - Jornal {i}</title><link>https://news.google.com/rss/articles/{i}</link><pubDate>Thu, 31 Dec 2026 10:0{i}:00 GMT</pubDate><source url="https://x.com">Jornal {i}</source></item>' for i in range(4)) + '</channel></rss>'
 VID = json.dumps({'items': [{'id': {'videoId': f'abcdefghij{i}'}, 'snippet': {'title': f'V&#39;ídeo {i}', 'channelTitle': 'Canal', 'publishedAt': '2026-12-30T00:00:00Z'}} for i in range(3)]})
 MOD = json.dumps({'models': [{'name': 'models/' + n, 'supportedGenerationMethods': ['generateContent']} for n in ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-image', 'gemini-3.5-flash-lite']]})
-PONTE = '''window.M={k:{},d:{},ped:[],cop:'',rec:''};window.Ponte={temChave:k=>!!M.k[k],guardarChave:(k,v)=>{M.k[k]=v.trim()},ler:k=>M.d[k]||'',gravar:(k,v)=>{M.d[k]=v},recebido:()=>{const r=M.rec;M.rec='';return r},copiar:t=>{M.cop=t},compartilhar(){},abrir:u=>{M.ab=u},lerMateria:u=>{M.lm=u},escolherVideo(){arquivoEscolhido('meu video.mp4')},enviarVideo(id){progresso(40);M.pc=document.getElementById('ana').textContent;setTimeout(()=>resposta(id,M.falha?0:200,M.falha?'envio: caiu':'{"file":{"name":"files/x","uri":"https://g/files/x","mimeType":"video/mp4","state":"ACTIVE"}}'),20)},
-pedir(id,u,c,k){M.ped.push([u,c,k]);let s=200,r='{}';if(u.includes('news.google'))r=RSS;else if(u.includes('/search?'))r=VID;else if(u.includes('oembed'))r='{"title":"Ponte do Rio Claro fechada"}';else if(u.includes('models?'))r=MOD;
-else if(u.includes('3.8-flash:'))s=503;else if(u.includes(':generate'))r=JSON.stringify({candidates:[{content:{parts:[{text:c.includes('Assista ao')?CEN:c.includes('Transcreva')?'0:05 fala da IA sobre a ponte':c.includes('afirma')&&c.includes('situacao')?CK:c.includes('responseSchema')?'[{"assunto":"Ponte","busca":"ponte Rio Claro interdição"}]':'Narração 1:\\nOlá'}]}}]});setTimeout(()=>resposta(id,s,r),20)}};'''
+PONTE = '''window.M={k:{},d:{},ped:[],cop:'',rec:''};window.Ponte={temChave:k=>!!M.k[k],guardarChave:(k,v)=>{M.k[k]=v.trim()},ler:k=>M.d[k]||'',gravar:(k,v)=>{M.d[k]=v},recebido:()=>{const r=M.rec;M.rec='';return r},copiar:t=>{M.cop=t},compartilhar(){},abrir:u=>{M.ab=u},lerMateria:u=>{M.lm=u},escolherImagem(){imagemEscolhida('UFJJTlQ=')},escolherVideo(){arquivoEscolhido('meu video.mp4')},enviarVideo(id){progresso(40);M.pc=document.getElementById('ana').textContent;setTimeout(()=>resposta(id,M.falha?0:200,M.falha?'envio: caiu':'{"file":{"name":"files/x","uri":"https://g/files/x","mimeType":"video/mp4","state":"ACTIVE"}}'),20)},
+pedir(id,u,c,k){M.ped.push([u,c,k]);let s=200,r='{}';if(u.includes('news.google'))r=RSS;else if(u.includes('/search?'))r=VID;else if(u.includes('oembed'))r=M.oe||'{"title":"Ponte do Rio Claro fechada","author_name":"Jornal Tal"}';else if(u.includes('i.ytimg'))r='QUJD';else if(u.includes('/videos?'))r=M.vid||'{}';else if(u.includes('playlistItems'))r='{"items":[{"contentDetails":{"videoPublishedAt":"2026-12-31T10:00:00Z"}},{"contentDetails":{"videoPublishedAt":"2021-06-01T10:00:00Z"}}]}';else if(u.includes('models?'))r=MOD;
+else if(u.includes('3.8-flash:'))s=503;else if(u.includes(':generate'))r=JSON.stringify({candidates:[{content:{parts:[{text:c.includes('ASSUNTO PRINCIPAL')?PRI:c.includes('Assista ao')?CEN:c.includes('Transcreva')?'0:05 fala da IA sobre a ponte':c.includes('afirma')&&c.includes('situacao')?CK:c.includes('responseSchema')?'[{"assunto":"Ponte","busca":"ponte Rio Claro interdição"}]':'Narração 1:\\nOlá'}]}}]});setTimeout(()=>resposta(id,s,r),20)}};'''
 CEN = json.dumps({'resumo': 'Uma ponte interditada.', 'pessoas': ['Prefeito'], 'cenas': [{'inicio': '0:03', 'descricao': 'Ponte com grades'}], 'textos': [{'tempo': '0:04', 'texto': '<i>INTERDITADA</i>'}], 'momentos': [{'inicio': '0:07', 'fim': '0:15', 'por_que': 'Fala forte'}], 'buscas': ['ponte interditada', 'rachadura ponte']})
 CK = json.dumps([{'afirmacao': 'A ponte fechou', 'situacao': 'confirmado', 'por_que': 'O jornal diz o mesmo.', 'fontes': [1]}, {'afirmacao': 'Custa 12 milhões', 'situacao': 'confirmado', 'por_que': 'Sem fonte.', 'fontes': [99]}])
+PRI = json.dumps({'principal': 'Zé Exemplo voltou ao YouTube', 'certeza': 'media', 'por_que': 'Saiu do título.', 'buscas': ['ponte interditada']})
 TR = '0:00\nA prefeitura de Campo Azul anunciou o fechamento da ponte do Rio Claro.\n0:07\nSegundo o prefeito Marcos Tavares, a ponte do Rio Claro tem rachaduras graves.\n0:15\nA Defesa Civil vistoriou a ponte e pediu a interdição imediata. A Defesa Civil manteve a interdição.'
 with sync_playwright() as p:
     b = p.chromium.launch(); g = b.new_page(viewport={'width': 390, 'height': 800}); erros = []
     g.on('pageerror', lambda e: erros.append(str(e))); g.on('dialog', lambda d: d.accept())
-    g.add_init_script(f'const RSS={json.dumps(RSS)},VID={json.dumps(VID)},MOD={json.dumps(MOD)},CEN={json.dumps(CEN)},CK={json.dumps(CK)};' + PONTE)
+    g.add_init_script(f'const RSS={json.dumps(RSS)},VID={json.dumps(VID)},MOD={json.dumps(MOD)},CEN={json.dumps(CEN)},CK={json.dumps(CK)},PRI={json.dumps(PRI)};' + PONTE)
     g.goto((R / 'app/src/main/assets/index.html').as_uri())
     foto = lambda n: g.screenshot(path=f'/tmp/ap-{n}.png') if len(sys.argv) > 1 else None
     larga = lambda: g.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -36,7 +37,7 @@ with sync_playwright() as p:
     assert not g.evaluate("M.ped.some(p=>/[?&]key=/.test(p[0])||(p[2]&&!p[0].includes('googleapis.com')))")
     g.evaluate("M.rec='Veja https://youtu.be/abcdefghijk?si=1';chegou()"); assert g.input_value('#link').endswith('abcdefghijk') and g.input_value('#tr') == ''
     assert g.locator('#salvos .q').count() == 1
-    g.click('#achar'); g.wait_for_selector('#t2:visible'); assert 'Ponte do Rio Claro' in g.locator('#qs input').first.input_value()
+    g.click('#achar'); g.wait_for_selector('#t2:visible'); assert g.input_value('#principal') == 'Zé Exemplo voltou ao YouTube' and 'Jornal Tal' in g.inner_text('#origem')
     assert g.evaluate('voltar()') and g.is_visible('#t1') and not g.evaluate('voltar()')
     # análise do vídeo por link
     g.fill('#link', 'https://youtu.be/abcdefghijk'); g.click('#anl'); g.wait_for_selector('#ctr'); assert '&lt;i&gt;INTERD' in g.inner_html('#cenas')
@@ -80,4 +81,14 @@ with sync_playwright() as p:
     g.click('nav [data-t="1"]'); g.click('#novo'); g.fill('#tr', TR); g.click('#achar'); g.wait_for_selector('#t2:visible'); g.click('#buscar'); g.wait_for_selector('#t3:visible'); g.click('#abm'); g.check('#c0'); g.click('#irrot')
     g.select_option('#base', 'video'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.startsWith('Narração 1')"); assert 'FONTES' not in g.input_value('#rot')
     g.select_option('#base', 'tudo'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.includes('FONTES')")
+    # o caso do retorno: o título e o histórico mandam, a fala completa
+    g.evaluate("Ponte.guardarChave('gemini','');M.oe='{\"title\":\"As notícias da semana\",\"author_name\":\"Zé Exemplo\"}';M.vid=JSON.stringify({items:[{snippet:{title:'As notícias da semana',channelTitle:'Zé Exemplo',channelId:'UCabc',publishedAt:'2026-12-31T10:00:00Z'}}]})")
+    g.click('nav [data-t="1"]'); g.click('#novo'); g.fill('#link', 'https://youtu.be/abcdefghijk'); g.fill('#tr', TR); g.click('#achar'); g.wait_for_selector('#t2:visible')
+    assert g.input_value('#principal') == 'Zé Exemplo está de volta ao YouTube depois de 5 anos' and g.locator('#qs input').first.input_value() == 'Zé Exemplo volta YouTube'; g.wait_for_timeout(4100); foto(1); assert larga()
+    g.evaluate("Ponte.guardarChave('gemini','x');M.ped=[]"); g.click('nav [data-t="1"]'); g.click('#pri'); assert 'Imagem pronta' in g.inner_text('#prv'); g.evaluate("$('dica').scrollIntoView({block:'center'})"); foto(2); g.click('#achar'); g.wait_for_selector('#t2:visible')
+    c = json.loads(g.evaluate("M.ped.filter(p=>p[1].includes('ASSUNTO PRINCIPAL')).pop()[1]"))['contents'][0]['parts']; assert [x['inlineData']['data'] for x in c[:2]] == ['QUJD', 'UFJJTlQ='] and '5 anos' in c[2]['text'] and '<manchetes>' in c[2]['text'] and 'Canal: Zé' in c[2]['text']
+    assert g.input_value('#principal') == 'Zé Exemplo voltou ao YouTube' and 'confira' in g.inner_text('#porque')
+    g.fill('#principal', 'Retorno do Zé'); g.click('nav [data-t="4"]'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.startsWith('Narração 1')"); assert 'principal é: Retorno do Zé' in g.evaluate("M.ped.filter(p=>p[1].includes('roteiro de um')).pop()[1]")
+    # só a frase da pessoa já basta
+    g.evaluate("Ponte.guardarChave('gemini','')"); g.click('nav [data-t="1"]'); g.click('#novo'); g.fill('#dica', 'Fulano voltou ao YouTube'); g.click('#achar'); g.wait_for_selector('#t2:visible'); assert g.locator('#qs input').first.input_value().startswith('Fulano')
     assert not erros, erros; print('tela ok'); b.close()

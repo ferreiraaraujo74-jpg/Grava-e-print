@@ -7,9 +7,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -34,9 +37,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     /** O app só conversa com estes endereços. */
     private static final Set<String> SITES = new HashSet<>(Arrays.asList(
-            "news.google.com", "www.youtube.com", "www.googleapis.com", "generativelanguage.googleapis.com"));
+            "news.google.com", "www.youtube.com", "www.googleapis.com", "i.ytimg.com", "generativelanguage.googleapis.com"));
 
-    private static final int PEDE_VIDEO = 1, PEDE_MATERIA = 2;
+    private static final int PEDE_VIDEO = 1, PEDE_MATERIA = 2, PEDE_IMAGEM = 3;
     private static final long TETO = 2_000_000_000L;
 
     WebView web;
@@ -82,6 +85,9 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
             web.evaluateJavascript("arquivoEscolhido(" + JSONObject.quote(nome) + ")", null);
+        } else if (pedido == PEDE_IMAGEM && i.getData() != null) {
+            Uri u = i.getData();
+            fila.execute(() -> lerImagem(u));
         } else if (pedido == PEDE_MATERIA) {
             web.evaluateJavascript("materiaLida(" + JSONObject.quote(i.getStringExtra("link")) + "," + JSONObject.quote(i.getStringExtra("texto")) + ")", null);
         }
@@ -136,6 +142,10 @@ public class MainActivity extends Activity {
     }
 
     private static String lerCorpo(HttpURLConnection c) throws IOException {
+        return new String(lerBytes(c), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] lerBytes(HttpURLConnection c) throws IOException {
         ByteArrayOutputStream r = new ByteArrayOutputStream();
         try (InputStream e = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream()) {
             byte[] p = new byte[16384];
@@ -145,7 +155,28 @@ public class MainActivity extends Activity {
                 if (r.size() > 8_000_000) throw new IOException("resposta grande demais");
             }
         }
-        return r.toString("UTF-8");
+        return r.toByteArray();
+    }
+
+    /** Diminui o print antes de mandar, para gastar pouca internet e pouca cota. */
+    void lerImagem(Uri u) {
+        String r = "";
+        try {
+            Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), u), (d, info, f) -> {
+                d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                double k = Math.min(1, 1280.0 / Math.max(w, h));
+                d.setTargetSize(Math.max(1, (int) (w * k)), Math.max(1, (int) (h * k)));
+            });
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 80, o);
+            r = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception ignored) {
+        }
+        String b64 = r;
+        runOnUiThread(() -> {
+            if (!isDestroyed()) web.evaluateJavascript("imagemEscolhida('" + b64 + "')", null);
+        });
     }
 
     private void telaAcesa(boolean sim) {
@@ -255,7 +286,8 @@ public class MainActivity extends Activity {
                     o.write(corpo.getBytes(StandardCharsets.UTF_8));
                 }
             }
-            responder(id, c.getResponseCode(), lerCorpo(c));
+            // a capa do vídeo volta em base64, para ir junto no pedido à IA
+            responder(id, c.getResponseCode(), "i.ytimg.com".equals(u.getHost()) ? Base64.encodeToString(lerBytes(c), Base64.NO_WRAP) : lerCorpo(c));
         } catch (Exception e) {
             responder(id, 0, String.valueOf(e.getMessage()));
         } finally {
@@ -271,9 +303,18 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void escolherVideo() {
+            escolher("video/*", PEDE_VIDEO);
+        }
+
+        @JavascriptInterface
+        public void escolherImagem() {
+            escolher("image/*", PEDE_IMAGEM);
+        }
+
+        private void escolher(String tipo, int pedido) {
             runOnUiThread(() -> {
                 try {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"), PEDE_VIDEO);
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(tipo), pedido);
                 } catch (Exception e) {
                     web.evaluateJavascript("aviso('Não achei um app de arquivos neste aparelho.')", null);
                 }

@@ -1,7 +1,7 @@
 /* Parte que entende a transcrição. Não depende da tela, para poder ser testada sozinha. */
 (function (G) {
   'use strict';
-  const VAZIAS = new Set(('a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela pelos pelas para pra pro pras pros com sem sob sobre entre até ate desde contra ' +
+  const VAZIAS = new Set(('a o as os ao aos à às um uma uns umas de do da dos das em no na nos nas por pelo pela pelos pelas para pra pro pras pros com sem sob sobre entre até ate desde contra ' +
     'e ou mas que se como quando onde porque porquê por quê quem qual quais quanto quanta quantos quantas cujo cuja eu tu ele ela eles elas nós nos vós você vocês voces voce me te lhe lhes meu minha meus minhas teu tua seu sua seus suas nosso nossa nossos nossas ' +
     'dele dela deles delas nele nela neles nelas este esta estes estas esse essa esses essas aquele aquela aqueles aquelas isto isso aquilo nisso nisto disso disto desse dessa desses dessas deste desta nesse nessa nesses nessas neste nesta daquele daquela naquele naquela aí ai ali aqui lá la cá já ja não nao sim também tambem só so mais menos muito muita muitos muitas pouco pouca poucos poucas bem mal tão tao tanto tanta assim então entao agora hoje ontem amanhã depois antes sempre nunca ainda logo ' +
     'ser é era eram foi foram fui seja sejam sendo sido são sao sou somos será serão seria estar está estão estava estavam esteve tô to tá ta tão estou estamos esteja ter tem têm tinha tinham teve tive temos tenho tenha terá teria haver há houve havia ir vai vão vou vamos ia iam indo fazer faz fez fazem fazendo feito fazia faço dizer diz disse disseram dizendo dito digo falar fala falou falando falaram falado falo ver vê viu vendo visto vejo veja dar dá deu dando dado poder pode podem podia pôde posso possa querer quer quero querem queria saber sabe sei sabia ficar fica ficou ficam ficando achar acha acho achei passar passa passou passando chegar chega chegou colocar coloca colocou deixar deixa deixou olhar olha olhe pegar pega pegou começar começa começou acontecer acontece aconteceu acontecendo precisa precisam preciso mostrar mostra mostrou tomar entender entende entendeu gostar gosta ' +
@@ -161,6 +161,41 @@
     return m ? m[1] : null;
   }
 
-  G.Logica = { ler, assuntos, falas, idVideo, relogio };
+  const limpar = (t) => String(t || '').replace(/#\S+|https?:\S+/g, ' ').replace(/[^\p{L}\p{N}\s.,:%$'’-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const curta = (t, n) => (limpar(t).match(TOK) || []).filter((w) => !vazia(w)).slice(0, n || 5).join(' ');
+  const VOLTA_TITULO = /(?:^|[^\p{L}])(?:voltei|retornei|(?:estou|estamos|tô|to) de volta|meu retorno|(?:de volta|retorno|volta|voltando) (?:ao|no|pro|para o) (?:youtube|canal))(?![\p{L}])/iu;
+  const VOLTA_FALA = /(?:depois de|após|há|faz|fiquei|passei|são)\s+(?:\S+\s+){0,3}(?:anos?|meses)\s+(?:\S+\s+){0,4}(?:sem postar|sem gravar|longe|fora|sumid|parad|afastad)|(?:voltei|voltar|voltando|de volta)\s+(?:ao|no|pro|para o)\s+(?:youtube|canal)/iu;
+
+  function tempoFora(dias) {
+    const a = Math.floor(dias / 365), m = Math.round(dias / 30);
+    return a >= 1 ? a + (a === 1 ? ' ano' : ' anos') : m + ' meses';
+  }
+
+  /** O fato principal muitas vezes não é dito no vídeo. Aqui ele sai do título, do canal e do histórico; a fala só completa.
+      d: { dica, titulo, canal, desc, fala, dias } → { principal, porque, qs } */
+  function principal(d) {
+    const canal = limpar(d.canal), titulo = limpar(d.titulo), fala = d.fala || '', qs = [];
+    const por = (b) => { b = (b || '').trim(); if (b && !qs.some((q) => q.busca.toLowerCase() === b.toLowerCase())) qs.push({ assunto: b, busca: b }); };
+    let p = '', porque = '';
+    const fora = d.dias >= 180, volta = canal && (fora || VOLTA_TITULO.test(d.titulo || '') || VOLTA_FALA.test(fala));
+    if (d.dica && d.dica.trim()) { p = d.dica.trim(); porque = 'Você escreveu.'; por(curta(p, 6)); }
+    if (volta) {
+      if (!p) {
+        p = canal + ' está de volta ao YouTube' + (fora ? ' depois de ' + tempoFora(d.dias) : '');
+        porque = fora ? 'O vídeo anterior que ainda aparece no canal foi publicado ' + tempoFora(d.dias) + ' antes.' : 'O título ou a fala indica um retorno.';
+      }
+      por(canal + ' volta YouTube'); por(canal);
+    }
+    if (titulo) {
+      if (!p) { p = titulo; porque = 'É o título do vídeo.'; }
+      const c = curta(titulo, 5); por(c.split(' ').length < 3 && canal ? canal + ' ' + c : c);
+    }
+    if (canal && !volta) por(canal);
+    const resto = fala ? assuntos(fala, qs.length ? 2 : 5) : titulo ? assuntos(titulo + '. ' + limpar(d.desc), 2) : [];
+    resto.forEach((q) => por(q.busca));
+    return { principal: p, porque, qs: qs.slice(0, 5) };
+  }
+
+  G.Logica = { ler, assuntos, principal, tempoFora, falas, idVideo, relogio };
   if (typeof module !== 'undefined') module.exports = G.Logica;
 })(typeof window === 'undefined' ? globalThis : window);

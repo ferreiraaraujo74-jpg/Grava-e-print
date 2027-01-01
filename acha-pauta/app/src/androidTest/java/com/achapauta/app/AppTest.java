@@ -73,6 +73,23 @@ public class AppTest {
         ate("/não foi aceita/.test(window.er||'')");
         js("Ponte.guardarChave('youtube','')");
 
+        // título, canal e capa de um vídeo público, sem chave
+        js("window.q={link:'https://youtu.be/jNQXAC9IVRw'};infoLink(q).then(()=>pedir('https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg')).then(r=>{q.capa=r.corpo.slice(0,4)+r.status})");
+        ate("!!q.capa");
+        Log.i("AchaPauta", "link=" + js("JSON.stringify(q)"));
+        assertEquals("\"/9j/200\"", js("q.capa"));
+        ate("!!q.titulo&&!!q.canal");
+        js("window.z=null;umaMateria({busca:'Emerson Zóio'},'365').then(l=>{z=l.slice(0,5).map(x=>x.t)}).catch(e=>{z=[e.message]})");
+        ate("!!z");
+        Log.i("AchaPauta", "caso real: " + js("JSON.stringify(z)"));
+        // print do aparelho diminuído
+        java.io.File im = new java.io.File(a.getCacheDir(), "p.png");
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(im)) {
+            android.graphics.Bitmap.createBitmap(2400, 1200, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 90, o);
+        }
+        a.lerImagem(android.net.Uri.fromFile(im));
+        ate("(prints[P.id]||'').startsWith('/9j/')");
+
         // envio do aparelho: lê o arquivo, fala com o Google e a chave falsa é recusada
         java.io.File f = new java.io.File(a.getCacheDir(), "v.mp4");
         try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {

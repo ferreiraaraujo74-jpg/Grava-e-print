@@ -28,4 +28,12 @@ A.equal(L.idVideo('veja https://www.youtube.com/watch?app=m&v=abcdefghijk&t=3'),
 A.equal(L.idVideo('https://youtu.be/abcdefghijk?si=x'), 'abcdefghijk'); A.equal(L.idVideo('oi'), null);
 A.equal(L.relogio(3730), '1:02:10');
 const f = L.falas(s, 'Defesa Civil interdição'); A(f.length && !/cupom/.test(JSON.stringify(f))); A.deepEqual(L.assuntos(''), []); A.deepEqual(L.ler(''), []);
+// o caso do retorno: a fala só comenta outros assuntos
+let pr = L.principal({ titulo: 'VOLTEI!!! 🔥 #shorts', canal: 'Zé Exemplo', fala: noticia });
+console.log(pr); A(/Zé Exemplo está de volta/.test(pr.principal)); A.equal(pr.qs[0].busca, 'Zé Exemplo volta YouTube'); A(pr.qs.length <= 5 && pr.qs.length > 3);
+pr = L.principal({ titulo: 'As notícias da semana', canal: 'Zé Exemplo', fala: 'ok', dias: 1500 }); A(/depois de 4 anos/.test(pr.principal));
+pr = L.principal({ titulo: 'O Brasil voltou a crescer no trimestre', canal: 'Jornal Tal', fala: noticia, dias: 1 }); A.equal(pr.principal, 'O Brasil voltou a crescer no trimestre'); A(!/volta YouTube/.test(JSON.stringify(pr)));
+pr = L.principal({ titulo: 'X', canal: 'Zé', fala: 'fiquei cinco anos longe de tudo isso' }); A(/de volta/.test(pr.principal));
+pr = L.principal({ dica: 'Retorno do Fulano ao YouTube', fala: noticia }); A.equal(pr.qs[0].busca, 'Retorno Fulano YouTube');
+pr = L.principal({ fala: noticia }); A.equal(pr.principal, ''); A(pr.qs.length >= 3);
 console.log('lógica ok');
