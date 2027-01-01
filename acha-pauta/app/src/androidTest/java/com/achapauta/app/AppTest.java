@@ -96,7 +96,7 @@ public class AppTest {
             o.write(new byte[200000]);
         }
         a.video = android.net.Uri.fromFile(f);
-        js("Ponte.guardarChave('gemini','falsa');window.er='';ir(1);arquivoEscolhido('v.mp4')");
+        js("Ponte.guardarChave('gemini','falsa');window.er='';ir(1);arquivoEscolhido('v.mp4');document.getElementById('tudo').click()");
         ate("/não foi aceita/.test(document.getElementById('erro').textContent)");
         js("Ponte.guardarChave('gemini','')");
 
