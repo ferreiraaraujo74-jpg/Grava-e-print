@@ -5,8 +5,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -15,6 +19,7 @@ import android.webkit.WebViewClient;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -31,7 +36,11 @@ public class MainActivity extends Activity {
     private static final Set<String> SITES = new HashSet<>(Arrays.asList(
             "news.google.com", "www.youtube.com", "www.googleapis.com", "generativelanguage.googleapis.com"));
 
+    private static final int PEDE_VIDEO = 1, PEDE_MATERIA = 2;
+    private static final long TETO = 2_000_000_000L;
+
     WebView web;
+    volatile Uri video;
     private final ExecutorService fila = Executors.newFixedThreadPool(4);
     private String recebido = "";
 
@@ -51,7 +60,31 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Ponte(), "Ponte");
         setContentView(web);
         if (b == null) lerCompartilhado(getIntent());
+        else if (b.getString("video") != null) video = Uri.parse(b.getString("video"));
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        if (video != null) b.putString("video", video.toString());
+    }
+
+    @Override
+    protected void onActivityResult(int pedido, int ok, Intent i) {
+        super.onActivityResult(pedido, ok, i);
+        if (ok != RESULT_OK || i == null) return;
+        if (pedido == PEDE_VIDEO && i.getData() != null) {
+            video = i.getData();
+            String nome = "vídeo";
+            try (Cursor q = getContentResolver().query(video, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (q != null && q.moveToFirst() && q.getString(0) != null) nome = q.getString(0);
+            } catch (Exception ignored) {
+            }
+            web.evaluateJavascript("arquivoEscolhido(" + JSONObject.quote(nome) + ")", null);
+        } else if (pedido == PEDE_MATERIA) {
+            web.evaluateJavascript("materiaLida(" + JSONObject.quote(i.getStringExtra("link")) + "," + JSONObject.quote(i.getStringExtra("texto")) + ")", null);
+        }
     }
 
     @Override
@@ -102,6 +135,102 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static String lerCorpo(HttpURLConnection c) throws IOException {
+        ByteArrayOutputStream r = new ByteArrayOutputStream();
+        try (InputStream e = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream()) {
+            byte[] p = new byte[16384];
+            int n;
+            while (e != null && (n = e.read(p)) > 0) {
+                r.write(p, 0, n);
+                if (r.size() > 8_000_000) throw new IOException("resposta grande demais");
+            }
+        }
+        return r.toString("UTF-8");
+    }
+
+    private void telaAcesa(boolean sim) {
+        runOnUiThread(() -> {
+            if (sim) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
+    /** Envia o vídeo escolhido para a área de arquivos do Gemini, direto do aparelho, sem carregar tudo na memória. */
+    private void enviar(int id) {
+        HttpURLConnection c = null;
+        telaAcesa(true);
+        try {
+            Uri u = video;
+            if (u == null) throw new IOException("escolha o vídeo de novo");
+            long tam;
+            try (AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r")) {
+                tam = f == null ? -1 : f.getLength();
+            }
+            if (tam <= 0) throw new IOException("não consegui ler o tamanho do vídeo. Salve o arquivo no aparelho e escolha de novo");
+            if (tam > TETO) throw new IOException("o vídeo passa de 2 GB");
+            String tipo = getContentResolver().getType(u);
+            if (tipo == null || !tipo.startsWith("video/")) tipo = "video/mp4";
+            if (tipo.equals("video/quicktime")) tipo = "video/mov";
+
+            c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/upload/v1beta/files").openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setDoOutput(true);
+            c.setRequestProperty("X-goog-api-key", chaves().getString("gemini", ""));
+            c.setRequestProperty("X-Goog-Upload-Protocol", "resumable");
+            c.setRequestProperty("X-Goog-Upload-Command", "start");
+            c.setRequestProperty("X-Goog-Upload-Header-Content-Length", String.valueOf(tam));
+            c.setRequestProperty("X-Goog-Upload-Header-Content-Type", tipo);
+            c.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream o = c.getOutputStream()) {
+                o.write("{\"file\":{\"display_name\":\"video\"}}".getBytes(StandardCharsets.UTF_8));
+            }
+            String corpo = lerCorpo(c), destino = c.getHeaderField("X-Goog-Upload-URL");
+            if (c.getResponseCode() != 200 || destino == null) {
+                responder(id, c.getResponseCode() == 200 ? 500 : c.getResponseCode(), corpo);
+                return;
+            }
+            c.disconnect();
+            URL d = new URL(destino);
+            if (!"https".equals(d.getProtocol()) || !d.getHost().endsWith(".googleapis.com")) throw new IOException("endereço de envio inesperado");
+
+            c = (HttpURLConnection) d.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(300000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(tam);
+            c.setRequestProperty("Content-Type", tipo);
+            c.setRequestProperty("X-Goog-Upload-Offset", "0");
+            c.setRequestProperty("X-Goog-Upload-Command", "upload, finalize");
+            try (InputStream e = getContentResolver().openInputStream(u); OutputStream o = c.getOutputStream()) {
+                if (e == null) throw new IOException("não consegui abrir o vídeo");
+                byte[] p = new byte[65536];
+                long foi = 0;
+                int n, ultimo = -1;
+                while ((n = e.read(p)) > 0) {
+                    o.write(p, 0, n);
+                    foi += n;
+                    int pc = (int) (foi * 100 / tam);
+                    if (pc != ultimo) {
+                        ultimo = pc;
+                        runOnUiThread(() -> {
+                            if (!isDestroyed()) web.evaluateJavascript("progresso(" + pc + ")", null);
+                        });
+                    }
+                }
+            }
+            responder(id, c.getResponseCode(), lerCorpo(c));
+        } catch (Exception e) {
+            responder(id, 0, "envio: " + e.getMessage());
+        } finally {
+            if (c != null) c.disconnect();
+            telaAcesa(false);
+        }
+    }
+
     private void buscar(int id, String endereco, String corpo, String chave) {
         HttpURLConnection c = null;
         try {
@@ -112,7 +241,7 @@ public class MainActivity extends Activity {
             }
             c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(20000);
-            c.setReadTimeout(corpo.isEmpty() ? 30000 : 180000);
+            c.setReadTimeout(corpo.isEmpty() ? 30000 : 300000);
             c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9");
             // a chave vai no cabeçalho, nunca no endereço, e só para as APIs do Google
             if (!chave.isEmpty() && u.getHost().endsWith(".googleapis.com")) {
@@ -126,17 +255,7 @@ public class MainActivity extends Activity {
                     o.write(corpo.getBytes(StandardCharsets.UTF_8));
                 }
             }
-            int s = c.getResponseCode();
-            ByteArrayOutputStream r = new ByteArrayOutputStream();
-            try (InputStream e = s >= 400 ? c.getErrorStream() : c.getInputStream()) {
-                byte[] p = new byte[16384];
-                int n;
-                while (e != null && (n = e.read(p)) > 0) {
-                    r.write(p, 0, n);
-                    if (r.size() > 8_000_000) throw new java.io.IOException("resposta grande demais");
-                }
-            }
-            responder(id, s, r.toString("UTF-8"));
+            responder(id, c.getResponseCode(), lerCorpo(c));
         } catch (Exception e) {
             responder(id, 0, String.valueOf(e.getMessage()));
         } finally {
@@ -148,6 +267,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void pedir(int id, String endereco, String corpo, String chave) {
             fila.execute(() -> buscar(id, endereco, corpo, chave));
+        }
+
+        @JavascriptInterface
+        public void escolherVideo() {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"), PEDE_VIDEO);
+                } catch (Exception e) {
+                    web.evaluateJavascript("aviso('Não achei um app de arquivos neste aparelho.')", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void enviarVideo(int id) {
+            fila.execute(() -> enviar(id));
+        }
+
+        @JavascriptInterface
+        public void lerMateria(String link) {
+            if (!link.startsWith("https://") && !link.startsWith("http://")) return;
+            runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, LeitorActivity.class).putExtra("link", link), PEDE_MATERIA));
         }
 
         /** A tela só sabe se existe uma chave; o valor nunca volta para ela. */
