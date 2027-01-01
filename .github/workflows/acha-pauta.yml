@@ -67,3 +67,21 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash acha-pauta/teste/testar.sh
+
+  # Só publica se o teste no aparelho virtual passar
+  publicar:
+    needs: teste
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: AchaPauta }
+      - name: Colocar o APK na página de downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view acha-pauta >/dev/null 2>&1 || gh release create acha-pauta --target "$GITHUB_SHA" --latest=false --title "Acha Pauta" \
+            --notes "Acha matérias e vídeos relacionados a um vídeo ou transcrição e ajuda a criar o roteiro de um vídeo novo. Para Android 10 ou superior. Baixe o AchaPauta.apk, abra e permita instalar apps desconhecidos."
+          gh release upload acha-pauta AchaPauta.apk --clobber
