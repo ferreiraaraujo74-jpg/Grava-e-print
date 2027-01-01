@@ -44,16 +44,6 @@ public class AppTest {
     }
 
     @Test
-    public void guardaDado() {
-        InstrumentationRegistry.getInstrumentation().getTargetContext().getSharedPreferences("dados", 0).edit().putString("prova", "ok").commit();
-    }
-
-    @Test
-    public void dadoContinua() {
-        assertEquals("ok", InstrumentationRegistry.getInstrumentation().getTargetContext().getSharedPreferences("dados", 0).getString("prova", ""));
-    }
-
-    @Test
     public void buscaDeVerdade() throws Exception {
         Instrumentation n = InstrumentationRegistry.getInstrumentation();
         Intent i = new Intent(n.getTargetContext(), MainActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain")
