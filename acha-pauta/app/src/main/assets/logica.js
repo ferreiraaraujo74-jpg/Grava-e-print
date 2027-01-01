@@ -196,6 +196,40 @@
     return { principal: p, porque, qs: qs.slice(0, 5) };
   }
 
-  G.Logica = { ler, assuntos, principal, tempoFora, falas, idVideo, relogio };
+  const CAB = /^(?:(Narração(?: \d+)?)[ \t]*:|Fala \d+|ABERTURA|PARTE \d+|FECHAMENTO|FINAL|T[ÍI]TULOS?\b|DESCRIÇÃO|HASHTAGS|FONTES|ASSUNTO\b)/;
+  /** Acha as narrações dentro do roteiro: [{ nome, i, f, x }], com i e f marcando o texto sem o cabeçalho. */
+  function narracoes(rot) {
+    const r = []; let pos = 0, n = null;
+    const fecha = (fim) => { if (!n) return; const x = rot.slice(n.i, fim), a = x.length - x.trimStart().length, t = x.trim(); if (t) r.push({ nome: n.nome, i: n.i + a, f: n.i + a + t.length, x: t }); n = null; };
+    for (const l of rot.split('\n')) {
+      const m = l.match(CAB);
+      if (m) { fecha(pos); if (m[1]) n = { nome: m[1], i: pos + m[0].length }; }
+      pos += l.length + 1;
+    }
+    fecha(rot.length);
+    return r;
+  }
+
+  const pal = (t) => new Set((String(t).toLowerCase().match(TOK) || []).filter((w) => w.length > 2 && !vazia(w)));
+  function parecidos(a, b) {
+    const x = pal(a), y = pal(b), c = [...x].filter((w) => y.has(w)).length;
+    return c / (Math.min(x.size, y.size) || 1);
+  }
+  /** Escolhe as melhores fontes sem IA: combina com o assunto, aparece em mais pesquisas, é recente e não repete outra. */
+  function melhores(l, assunto, max) {
+    const alvo = pal(assunto), novo = Math.max(0, ...l.map((x) => x.d || 0)), r = [], por = {};
+    const nota = (x) => { const t = pal(x.t), c = [...alvo].filter((w) => t.has(w)).length; return { c, n: c * 3 + x.a.length * 2 + (x.lida ? 3 : 0) + (x.d ? Math.max(0, 2 - (novo - x.d) / 6048e5) : 0) }; };
+    const o = l.map((x) => ({ x, ...nota(x) })).sort((a, b) => b.n - a.n), tem = o.some((z) => z.c);
+    for (const { x, c } of o) {
+      if (tem && !c && !x.lida) continue; // só cita outra coisa
+      if (r.length >= (max || 6)) break;
+      if (r.some((y) => parecidos(x.t, y.t) >= 0.7) || (por[x.k] || 0) >= (x.k === 'Vídeo' ? 2 : 5)) continue;
+      por[x.k] = (por[x.k] || 0) + 1;
+      r.push({ u: x.u, t: x.t, p: x.lida ? 'Você já guardou o texto.' : c > 1 ? 'Combina com o assunto principal.' : x.a.length > 1 ? 'Apareceu em ' + x.a.length + ' pesquisas.' : c ? 'Cita o assunto principal.' : 'Veio da sua pesquisa. Confira se é do mesmo assunto.' });
+    }
+    return r.map(({ u, p }) => ({ u, p }));
+  }
+
+  G.Logica = { narracoes, melhores, parecidos, ler, assuntos, principal, tempoFora, falas, idVideo, relogio };
   if (typeof module !== 'undefined') module.exports = G.Logica;
 })(typeof window === 'undefined' ? globalThis : window);

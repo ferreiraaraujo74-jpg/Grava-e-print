@@ -36,4 +36,8 @@ pr = L.principal({ titulo: 'O Brasil voltou a crescer no trimestre', canal: 'Jor
 pr = L.principal({ titulo: 'X', canal: 'Zé', fala: 'fiquei cinco anos longe de tudo isso' }); A(/de volta/.test(pr.principal));
 pr = L.principal({ dica: 'Retorno do Fulano ao YouTube', fala: noticia }); A.equal(pr.qs[0].busca, 'Retorno Fulano YouTube');
 pr = L.principal({ fala: noticia }); A.equal(pr.principal, ''); A(pr.qs.length >= 3);
+const rt = 'ABERTURA\nFala 1 (0:00 – 0:15):\nOi gente\n\nNarração 1:\nFala aí, pessoal.\nTudo bem?\n\nNarração 2: na mesma linha\n\nTÍTULOS\n1. Um';
+const nn = L.narracoes(rt); A.deepEqual(nn.map(x => [x.nome, x.x]), [['Narração 1', 'Fala aí, pessoal.\nTudo bem?'], ['Narração 2', 'na mesma linha']]); A(nn.every(x => rt.slice(x.i, x.f) === x.x)); A.deepEqual(L.narracoes(''), []);
+const fo = [{ u: 'a', k: 'Matéria', t: 'Ponte do Rio Claro é interditada pela Defesa Civil', a: [0, 1], d: 2e9 }, { u: 'b', k: 'Matéria', t: 'Defesa Civil: ponte do Rio Claro interditada', a: [0], d: 2e9 }, { u: 'c', k: 'Matéria', t: 'Receita de bolo de milho', a: [2], d: 1e9 }, ...[1, 2, 3].map(i => ({ u: 'v' + i, k: 'Vídeo', t: 'Vídeo ' + ['azul', 'verde', 'rosa'][i - 1] + ' qualquer' + i, a: [1], d: 1e9 }))];
+const me = L.melhores(fo, 'Interditada a ponte do Rio Claro'); console.log(me); A.equal(me[0].u, 'a'); A(!me.some(x => x.u === 'b')); A.equal(me.length, 1); A.equal(L.melhores(fo.slice(3), 'outra coisa').length, 2);
 console.log('lógica ok');
