@@ -24,11 +24,11 @@ with sync_playwright() as p:
     assert g.locator('.it b').first.inner_text().endswith('<b>'); foto(3); assert larga()
     g.click('#abv'); assert 'chave gratuita' in g.inner_text('#lista')
     g.click('#abm'); g.check('#c0'); g.click('#cpf'); assert 'Jornal' in g.evaluate('M.cop')
-    g.click('#irrot'); g.click('#gerar'); g.wait_for_selector('#erro:visible'); assert 'Gemini' in g.inner_text('#erro')
+    g.click('#irrot'); g.click('#gerar'); g.wait_for_selector('#erro:visible'); assert 'Gemini' in g.inner_text('#erro') and g.is_visible('#k4 #kq') and g.inner_text('#bcfg') == 'Pôr a chave'
     g.click('#modelo'); m = g.input_value('#rot'); print(m); assert 'Fala 1 (0:' in m and 'FONTES' in m; foto(4)
     g.click('#bcfg'); foto(5)
     g.fill('#ky', 'a'); g.click('[data-sv=youtube]'); g.wait_for_selector('#ey.ok'); g.wait_for_timeout(100)
-    g.fill('#kg', 'b'); g.click('[data-sv=gemini]'); g.wait_for_selector('#eg.ok'); g.wait_for_timeout(100); g.click('#fcfg')
+    g.fill('#kg', 'b'); g.click('#t5 [data-sv=gemini]'); g.wait_for_selector('#eg.ok'); g.wait_for_timeout(100); g.click('#fcfg')
     g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.startsWith('Narração 1')"); assert 'FONTES' in g.input_value('#rot')
     g.click('nav [data-t="2"]'); g.click('#ia'); g.wait_for_function("document.querySelectorAll('#qs input').length===1")
     g.click('#buscar'); g.wait_for_selector('#t3:visible'); assert g.locator('.it').count() == 3 and "V'ídeo" in g.inner_text('#lista')
@@ -65,4 +65,19 @@ with sync_playwright() as p:
     par = lambda n: f'<p>Parágrafo {n} da matéria com bastante texto para contar a história toda do caso, sem enrolar o leitor.</p>'
     g2 = b.new_page(); g2.set_content('<nav><p>' + 'menu ' * 60 + '</p></nav><article><h2>Título</h2>' + ''.join(map(par, range(5))) + '<p style="display:none">escondido para assinante</p><aside><p>' + 'anuncio ' * 30 + '</p></aside></article><footer><p>' + 'rodape ' * 40 + '</p></footer>')
     ex = g2.evaluate((R / 'app/src/main/assets/extrair.js').read_text()); assert 'Parágrafo 4' in ex and not any(x in ex for x in ['menu', 'anuncio', 'rodape', 'escondido']), ex
+    # sem chave, o campo aparece na tela; com chave, some
+    g.evaluate("Ponte.guardarChave('gemini','')"); g.click('nav [data-t="1"]'); g.click('#novo'); assert g.is_visible('#k1 #kq')
+    g.click('nav [data-t="4"]'); foto(1); assert g.is_visible('#k4 #kq') and larga()
+    g.click('nav [data-t="2"]'); assert not g.is_visible('#kq')
+    g.click('#bcfg'); foto(2); g.click('nav [data-t="4"]')
+    # roteiro sem vídeo, sem pauta e sem fonte
+    g.click('#modelo'); assert 'Escreva o assunto' in g.inner_text('#erro')
+    g.fill('#tema', 'Como lidar com a ansiedade'); g.click('#modelo'); m = g.input_value('#rot'); assert 'ASSUNTO: Como lidar' in m and 'PARTE 5' in m and 'FONTES' not in m
+    g.fill('#kq', 'nova'); g.click('#kx [data-sv]'); g.wait_for_selector('#kx', state='hidden'); assert g.inner_text('#bcfg') == 'Ajustes' and g.evaluate('M.k.gemini') == 'nova'
+    g.evaluate('M.ped=[]'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.startsWith('Narração 1')"); g.wait_for_timeout(50); foto(3)
+    w = json.loads(g.evaluate("M.ped.filter(p=>p[1].includes('roteiro de um')).pop()[1]"))['contents'][0]['parts'][0]['text']; assert 'Como lidar' in w and '<material>' not in w and 'Não há matérias' in w and 'Fala N' not in w
+    # só o vídeo: as fontes marcadas ficam de fora
+    g.click('nav [data-t="1"]'); g.click('#novo'); g.fill('#tr', TR); g.click('#achar'); g.wait_for_selector('#t2:visible'); g.click('#buscar'); g.wait_for_selector('#t3:visible'); g.click('#abm'); g.check('#c0'); g.click('#irrot')
+    g.select_option('#base', 'video'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.startsWith('Narração 1')"); assert 'FONTES' not in g.input_value('#rot')
+    g.select_option('#base', 'tudo'); g.click('#gerar'); g.wait_for_function("document.getElementById('rot').value.includes('FONTES')")
     assert not erros, erros; print('tela ok'); b.close()
